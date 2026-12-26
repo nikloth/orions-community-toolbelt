@@ -1,6 +1,5 @@
 /* Finished example mods to open, play and take apart. Free to copy into any mod, no credit needed. */
 const Examples = (() => {
-  const human = { type: 'negate', children: [{ type: 'is_ai_controlled' }] };
   const gain = (resource, amount) => ({ type: 'add_resource', resource, amount });
   const cost = (resource, amount) => [{ resource, amount }];
   // Start rules for a survey of one type of planet, until its lamp has been found.
@@ -13,7 +12,7 @@ const Examples = (() => {
       shows: 'An answer with a reward, a free default answer, and a rule that only human players get it.',
       events: [{
         schema_version: 1, id: 'example_drifting_cargo', start: 'found',
-        entry: { scope: 'faction', chance: 100, trigger: human },
+        entry: { scope: 'faction', chance: 100, players_only: true },
         steps: {
           found: { kind: 'choice', title: 'Drifting Cargo', text: 'Patrol ships of {faction_name} have found sealed containers tumbling through empty space. No beacon, no owner, no wreck nearby.', fallback: 'leave', choices: [
             { id: 'open', text: 'Bring them in', preview: 'Gain 150 Minerals.', effects: [gain('Minerals', 150)], next: 'opened' },
@@ -27,7 +26,7 @@ const Examples = (() => {
       shows: 'Costs, a second decision after half a year, two answers that share an ending, and an event that waits until the second year.',
       events: [{
         schema_version: 1, id: 'example_silent_station', start: 'signal',
-        entry: { scope: 'faction', chance: 50, trigger: { type: 'all', children: [human, { type: 'tick_at_least', tick: 720 }] } },
+        entry: { scope: 'faction', chance: 50, players_only: true, trigger: { type: 'tick_at_least', tick: 720 } },
         steps: {
           signal: { kind: 'action', title: 'The Silent Station', text: 'A research station that vanished from the charts decades ago has started to transmit again. The message is one word, repeated: "Ready."', next: 'approach' },
           approach: { kind: 'choice', title: 'The Silent Station', text: 'The station answers no calls. The council of {faction_name} must decide what to do with it.', fallback: 'ignore', choices: [
@@ -65,7 +64,7 @@ const Examples = (() => {
       shows: 'A start by first contact, a cost for the better reward, and a short message.',
       events: [{
         schema_version: 1, id: 'example_first_words', start: 'greeting',
-        entry: { scope: 'first_contact', trigger: human },
+        entry: { scope: 'first_contact', players_only: true },
         steps: {
           greeting: { kind: 'choice', title: 'First Words', text: 'For the first time, somebody out there has answered. All of {faction_name} waits to hear what is said next.', fallback: 'listen', choices: [
             { id: 'celebrate', text: 'Declare a day of celebration', preview: 'Costs 100 Food. Approval rises by 15%.', costs: cost('Food', 100), effects: [{ type: 'increase_approval', amount: 150 }], next: 'party' },
@@ -79,7 +78,7 @@ const Examples = (() => {
       shows: 'A start by a new colony, the name of the planet in the text, and a wait before the ending.',
       events: [{
         schema_version: 1, id: 'example_first_harvest', start: 'landing',
-        entry: { scope: 'colony_founded', trigger: human },
+        entry: { scope: 'colony_founded', players_only: true },
         steps: {
           landing: { kind: 'choice', title: 'First Harvest', text: 'The settlers on {planet_name} have one field ready before winter. They ask what they should plant.', fallback: 'grain', choices: [
             { id: 'grain', text: 'Plant food', preview: 'Gain 150 Food after half a year.', next: 'grain_grows' },
@@ -96,7 +95,7 @@ const Examples = (() => {
       shows: 'A check for each planet, a repeat with a pause of two years, and a rule that the empire owns three planets.',
       events: [{
         schema_version: 1, id: 'example_storm_season', start: 'storm',
-        entry: { scope: 'planet', chance: 20, repeat: 'repeatable', cooldown_ticks: 1440, trigger: { type: 'all', children: [human, { type: 'planet_count_at_least', count: 3 }] } },
+        entry: { scope: 'planet', chance: 20, repeat: 'repeatable', cooldown_ticks: 1440, players_only: true, trigger: { type: 'planet_count_at_least', count: 3 } },
         steps: {
           storm: { kind: 'choice', title: 'Storm Season', text: 'The sky over {planet_name} has turned dark. The harbour can be closed in time, but only just.', fallback: 'wait', choices: [
             { id: 'close', text: 'Close the harbour', preview: 'Costs 75 Minerals. Approval rises by 5%.', costs: cost('Minerals', 75), effects: [{ type: 'increase_approval', amount: 50 }] },
@@ -134,7 +133,7 @@ const Examples = (() => {
       shows: 'A flag that remembers the answer, and a chain that joins both events as chapters. Look at it under All events.',
       events: [{
         schema_version: 1, id: 'example_envoy_part1', start: 'stranded',
-        entry: { scope: 'faction', chance: 100, trigger: human },
+        entry: { scope: 'faction', chance: 100, players_only: true },
         chain: { id: 'example_envoy', title: 'The Stranded Envoy', chapters: 2 },
         steps: {
           stranded: { kind: 'choice', title: 'The Stranded Envoy', text: 'A small ship with a dead engine asks {faction_name} for help. The only passenger says they are an envoy, and will not say whose.', fallback: 'refuse', choices: [
@@ -159,7 +158,7 @@ const Examples = (() => {
       shows: 'Two flags that lead to two different events, both chapter 2, and an answer that ends the whole story. Look at it under Whole chain.',
       events: [{
         schema_version: 1, id: 'example_sleepers_part1', start: 'found',
-        entry: { scope: 'faction', chance: 100, trigger: human },
+        entry: { scope: 'faction', chance: 100, players_only: true },
         chain: { id: 'example_sleepers', title: 'The Sleeping Ship', chapters: 2 },
         steps: {
           found: { kind: 'choice', title: 'The Sleeping Ship', text: 'An old colony ship drifts into the space of {faction_name}. Its engines are cold, but four hundred sleepers are still alive on board.', fallback: 'leave', choices: [

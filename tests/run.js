@@ -37,7 +37,7 @@ const manifest = { id: 'com.test.imported', name: 'Imported Mod', author: 'Test'
   });
   await ok('core: test version drops chance and waiting time only', async () => {
     const e = await p.evaluate(ev => Core.testVersion(ev).entry, example('branching'));
-    assert.deepEqual(e, { scope: 'faction', trigger: { type: 'all', children: [{ type: 'negate', children: [{ type: 'is_ai_controlled' }] }] } });
+    assert.deepEqual(e, { scope: 'faction', players_only: true });
   });
 
   await ok('says it is unofficial and vibe coded', async () => { await p.locator('#view .unofficial').waitFor(); assert.match(await p.locator('#view .stored').innerText(), /saved in the browser on your computer[\s\S]*no cookies/); assert.match(await p.locator('#view .vibe').innerText(), /vibe coded[\s\S]*written by AI[\s\S]*please don't use it/); await btn('I understand').click(); assert.equal(await p.locator('.vibe').count(), 0); await p.reload(); await p.locator('#view .unofficial').waitFor(); assert.equal(await p.locator('.vibe').count(), 0, 'it stays away'); await btn('About and license').click(); assert.match(await p.locator('dialog').innerText(), /made entirely with Claude[\s\S]*Mods you make with this tool are yours[\s\S]*Copyright \(c\) 2026 nikloth/); await shot('license'); await btn('Close').click(); });
@@ -70,6 +70,7 @@ const manifest = { id: 'com.test.imported', name: 'Imported Mod', author: 'Test'
   await ok('conditions', async () => {
     await p.locator('[data-node="entry"]').click(); await btn('+ Condition').click(); await btn('+ Condition').click(); await p.getByLabel('Condition', { exact: true }).nth(2).selectOption('at_war'); await p.getByLabel('If or if not', { exact: true }).nth(2).selectOption('not');
     assert.deepEqual((await json()).entry.trigger.children, [{ type: 'negate', children: [{ type: 'is_ai_controlled' }] }, { type: 'tick_at_least', tick: 720 }, { type: 'negate', children: [{ type: 'at_war' }] }]);
+    await p.locator('#tab-edit').click(); const only = p.locator('[data-k=players]'); assert.ok(await only.isChecked(), 'the older way counts too'); await only.uncheck(); assert.equal((await json()).entry.trigger.children.length, 2); await btn('Undo').click(); assert.equal((await json()).entry.trigger.children.length, 3); await p.locator('#tab-edit').click();
     await p.locator('[data-node="entry"]').click(); await shot('start-rules');
   });
   await shot('tree');

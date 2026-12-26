@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Orion's Community Toolbelt</title>
-<meta name="app-version" content="6e94a7556fd0">
+<meta name="app-version" content="298dc1049f75">
 <meta name="description" content="Unofficial mod editor for the grand strategy game ORION.">
 <style>
 :root{--bg:#14171b;--panel:#1b1f24;--raise:#262b32;--field:#111417;--line:#343b44;--line2:#4d5763;--text:#e9edf1;--muted:#a6b0bb;--on:#223b55;--main:#2c6cb0;
@@ -346,6 +346,7 @@ const Core = (() => {
   const pct = n => `${Math.round(Number(n) || 0) / 10}%`;
   const EFFECTS = {
     add_resource: { label: 'Give resource', f: { resource: 'res', amount: 'num' }, def: { resource: 'Minerals', amount: 100 } },
+    lose_resource: { label: 'Take resource (as much as there is)', f: { resource: 'res', amount: 'num' }, def: { resource: 'Energy', amount: 100 } },
     increase_approval: { label: 'Raise approval', f: { amount: 'pct' }, def: { amount: 100 } },
     decrease_approval: { label: 'Lower approval', f: { amount: 'pct' }, def: { amount: 100 } },
     increase_stability: { label: 'Raise stability', f: { amount: 'pct' }, def: { amount: 100 } },
@@ -396,7 +397,7 @@ const Core = (() => {
   const REPEATS = { once_per_empire: 'Once per empire', repeatable: 'Can happen again', once_per_site: 'Once per planet' };
   const KNOWN = {
     event: ['schema_version', 'id', 'start', 'entry', 'chain', 'variables', 'targets', 'steps'],
-    entry: ['scope', 'site', 'unmarked', 'chance', 'repeat', 'cooldown_ticks', 'trigger', 'faction_id'],
+    entry: ['scope', 'site', 'unmarked', 'chance', 'repeat', 'cooldown_ticks', 'trigger', 'faction_id', 'players_only'],
     chain: ['id', 'title', 'chapters', 'labels', 'hints'],
     choice: ['id', 'text', 'preview', 'ai_weight', 'costs', 'effects', 'next'],
     step: ['kind', 'chapter', 'tone', 'title', 'text', 'ticks', 'months_from', 'weighted', 'timeout_ticks', 'fallback', 'choices', 'branches', 'effects', 'next', 'abandon'],
@@ -736,6 +737,7 @@ const Core = (() => {
     const a = e.amount ?? '?';
     switch (e.type) {
       case 'add_resource': return `+${a} ${e.resource}`;
+      case 'lose_resource': return `−${a} ${e.resource}`;
       case 'increase_approval': return `Approval +${e.amount == null ? '?' : pct(e.amount)}`;
       case 'decrease_approval': return `Approval −${e.amount == null ? '?' : pct(e.amount)}`;
       case 'increase_stability': return `Stability +${e.amount == null ? '?' : pct(e.amount)}`;
@@ -759,6 +761,8 @@ const Core = (() => {
     if (costs.length) out.push(`Costs ${list(costs)}.`);
     const g = fx.filter(e => e.type === 'add_resource').map(e => `${e.amount} ${e.resource}`);
     if (g.length) out.push(`Gain ${list(g)}.`);
+    const lost = fx.filter(e => e.type === 'lose_resource').map(e => `${e.amount} ${e.resource}`);
+    if (lost.length) out.push(`Lose up to ${list(lost)}.`);
     for (const e of fx) {
       const m = /^(increase|decrease)_(approval|stability)$/.exec(e.type);
       if (m) out.push(`${m[2][0].toUpperCase() + m[2].slice(1)} ${m[1] === 'increase' ? 'rises' : 'falls'} by ${pct(e.amount)}.`);
@@ -776,6 +780,7 @@ const Core = (() => {
     (choice.costs || []).forEach(c => add(c.resource, -c.amount));
     (choice.effects || []).forEach(e => {
       if (e.type === 'add_resource') add(e.resource, e.amount);
+      if (e.type === 'lose_resource') add(e.resource, -e.amount);
       if (e.type === 'add_modifier') add(VALUES.modifier[e.modifier] || e.modifier, e.value);
       if (e.type === 'add_rare_resource') add(VALUES.resource[e.resource] || e.resource, e.amount);
       if (e.type === 'gain_standing') add('Standing', e.value);
@@ -1135,6 +1140,7 @@ const Core = (() => {
         if (has(en, 'repeat') && !has(REPEATS, en.repeat)) err(`Unknown repeat "${en.repeat}".`, at);
         if (en.scope === 'manual' && !(p.parts || []).some(x => x.kind === 'crisis' && x.data.Story === ev.id)) warn(`Only a galactic crisis can start this event. Its scenario file must have the line "Story": "${ev.id}".${/^galaxy_crisis_/.test(ev.id) ? '' : ' The id should begin with galaxy_crisis_.'}`, at);
         if (has(en, 'faction_id') && !posInt(en.faction_id)) err('The number of the empire must be a whole number above 0.', at);
+        if (has(en, 'players_only') && typeof en.players_only !== 'boolean') err('"players_only" must be true or false.', at);
         if (en.scope === 'survey' || en.site) {
           seenUse.add(uid);
           if (!ev.targets?.site) err('The event needs its place under "targets". Choose Checked again to add it.', at);
@@ -1190,7 +1196,7 @@ const Core = (() => {
         if ((kind === 'action' || kind === 'wait') && !s.next) err('Choose which step comes next.', sa);
         if (kind === 'wait' && !posInt(s.ticks)) err('Set how long to wait.', sa);
         if (kind === 'choice' || kind === 'action' || kind === 'end') (s.effects || []).forEach(e => {
-          if (e.type !== 'roll_variable') return e.type === 'remove_resource' ? err('remove_resource is refused in events. Use a cost instead.', sa) : params(e, EFFECTS, 'Effect', sa);
+          if (e.type !== 'roll_variable') return e.type === 'remove_resource' ? err('remove_resource is refused in events. Use a cost, or the effect “Take resource”, instead.', sa) : params(e, EFFECTS, 'Effect', sa);
           fields(e, ['type', 'variable', 'min', 'max'], 'Roll', sa);
           if (!has(ev.variables || {}, e.variable)) err(`The roll uses "${e.variable}", which is not in the event's variables.`, sa);
           if (!posInt(e.min) || !posInt(e.max) || e.min > e.max) err('The shortest time must be 1 month or more, and not longer than the longest.', sa);
@@ -1238,7 +1244,7 @@ const Core = (() => {
               else if (!RES.includes(x.resource)) err(`Cost: "${x.resource ?? ''}" is not a resource.`, ca);
               if (!posInt(x.amount)) err('Cost: amount must be a whole number above 0.', ca);
             });
-            (c.effects || []).forEach(e => e.type === 'remove_resource' ? err('remove_resource is refused in events. Use a cost instead.', ca) : params(e, EFFECTS, 'Effect', ca));
+            (c.effects || []).forEach(e => e.type === 'remove_resource' ? err('remove_resource is refused in events. Use a cost, or the effect “Take resource”, instead.', ca) : params(e, EFFECTS, 'Effect', ca));
           });
         }
       }
@@ -1549,8 +1555,8 @@ const Parts = (() => {
   const TIER_LISTS = { TierJobs: 'Jobs', TierEffectValues: 'Produces per month', TierCostMinerals: 'Build cost: minerals', TierCostEnergy: 'Build cost: energy', TierCostAlloy: 'Build cost: alloys', TierUpkeepMinerals: 'Upkeep per month: minerals', TierUpkeepEnergy: 'Upkeep per month: energy' };
   /* late: comes late in the game, 60 months of warning. invader: needs an enemy empire. */
   const BEHAVIORS = {
-    ConvertedSignal: { name: 'Converted Signal', invader: 1, borrow: 1, about: 'Invasion. Beaten by closing all sites and destroying every armed ship.' },
-    RogueFoundries: { name: 'Rogue Foundries', invader: 1, about: 'Invasion. Beaten by closing all sites and destroying every armed ship.' },
+    ConvertedSignal: { name: 'The Converted', invader: 1, borrow: 1, about: 'Invasion. Beaten by closing all sites and destroying every armed ship.' },
+    RogueFoundries: { name: 'AI Uprising', invader: 1, borrow: 1, about: 'Invasion. Beaten by closing all sites and destroying every armed ship.' },
     GlassPlague: { name: 'Glass Plague', about: 'Spreads from system to system. Colonies there lose people. Beaten by research and engineering.' },
     HyperlaneResonance: { name: 'Hyperlane Resonance', sites: 1, about: 'Spreads. Jumps out of its systems take longer. Ends by itself after 12 years. Beaten by research and closing all sites.' },
     DevourerMigration: { name: 'Devourer Migration', late: 1, invader: 1, borrow: 1, about: 'Invasion. Colonies it holds for two years lose people. Beaten like every invasion.' },
@@ -1558,7 +1564,17 @@ const Parts = (() => {
     Dimming: { name: 'Dimming', late: 1, sites: 1, about: 'Spreads. Empires in its reach lose energy and food income. Beaten by research and closing all sites.' },
     CustodianUltimatum: { name: 'Custodian Ultimatum', late: 1, invader: 1, about: 'Invasion of the empires that do not give in. Beaten like an invasion, or when everyone gives in.' },
   };
-  const INVADERS = { the_converted: 'The Converted (from the game)', the_devourers: 'The Devourers (from the game)' };
+  const INVADERS = { the_converted: 'The Converted (from the game)', ai_uprising: 'AI Uprising (from the game)', the_devourers: 'The Devourers (from the game)', the_visitors: 'The Visitors (from the game)' };
+  /* Lines of a crisis that can be left out: [label, what it does, kind]. */
+  const CRISIS_MORE = {
+    ExactSites: ['The same number of sites on every map', 'Without this, a bigger galaxy gets more sites. When an event starts the crisis, the sites are close to the empire that caused it.', 'on'],
+    OncePerGalaxy: ['Comes at most once in a galaxy', '', 'on'],
+    StoryAnyTime: ['Can start before its time has come', 'Without this, the crisis waits for the year the player chose.', 'on'],
+    AtCore: ['Opens around the center of the galaxy', '', 'on'],
+    StoryWarningMonths: ['Months of warning', '12 to 600. Empty: the usual warning.', 'num'],
+    StoryText: ['Text when an event starts it', 'Every empire reads this.', 'text'],
+    LandingText: ['Text when it lands', 'Every empire reads this.', 'text'],
+  };
   const LIMITS = { BaseWork: [60, 600, 'Shared research and engineering needed'], SiteCount: [1, 9, 'Crisis sites at the start'], HoldMonths: [1, 24, 'Months the solution must last'], SpreadInterval: [3, 12, 'Months until it spreads further'], WaveInterval: [6, 36, 'Months between waves'], Weight: [50, 150, 'Weight: chance to be chosen (100 is normal)'] };
   const MENU = { button_continue: 'Continue', button_new_game: 'New campaign', button_load: 'Load', button_multiplayer: 'Multiplayer', button_mods: 'Mods', button_settings: 'Settings', button_game_guide: 'Game guide', button_about: 'About', button_quit: 'Quit', main_menu_discord: 'Discord line' };
   const HIDEABLE = ['button_multiplayer', 'button_game_guide', 'button_about', 'main_menu_discord'];
@@ -1612,7 +1628,7 @@ const Parts = (() => {
       building: () => { const taken = of(p, 'building').map(x => x.data.BuildingIndex); return { Key, BuildingIndex: FREE_BUILDINGS.slice().reverse().find(i => !taken.includes(i)) ?? 27, Name: name.toUpperCase(), Description: '', StartUnlocked: true, FactionId: -1, EffectType: 'EnergyIncome', MaxPerPlanet: 1, TierJobs: [1, 2, 3], BuildTicks: 40, TierCostMinerals: [200, 300, 400], TierCostEnergy: [100, 200, 300], TierCostAlloy: [0, 0, 0], TierEffectValues: [8, 16, 24], TierUpkeepMinerals: [4, 8, 12] }; },
       tech: () => ({ Key, TechName: name, Description: '', Category: 'Physics', Branch: 'Economy', Tier: 1, Weight: 70, ResearchCost: 2000, ModifierTypes: ['EnergyIncome'], ModifierValues: [100] }),
       crisis: () => ({ Key, Name: name, Behavior: 'GlassPlague', WarningMonths: 36, BaseWork: 150, SiteCount: 4, WaveInterval: 24, HoldMonths: 6, SpreadInterval: 4, Weight: 100, Variants: [''] }),
-      invader: () => { let id; do id = 9006 + Math.floor(Math.random() * 994); while (used.includes(id)); return { Key, FactionId: id, FactionName: name, Description: '', Color: 'wine', ShipSet: 'Shipset_4', Aggressiveness: 1000, Curiosity: 100, Greed: 100, PreferredPlanetType: -1, ConstructorUnitTypeId: 'constructor', ResearchUnitTypeId: 'science_ship', ColonyUnitTypeId: 'colony_ship', MineBuildingTypeId: 'mine', FortressTypeId: 'bulwark', UnitHealthMultiplier: 1000, StartingTechs: ['zero_g_combat_vessels'] }; },
+      invader: () => { let id; do id = 9007 + Math.floor(Math.random() * 993); while (used.includes(id)); return { Key, FactionId: id, FactionName: name, Description: '', Color: 'wine', ShipSet: 'Shipset_4', Aggressiveness: 1000, Curiosity: 100, Greed: 100, PreferredPlanetType: -1, ConstructorUnitTypeId: 'constructor', ResearchUnitTypeId: 'science_ship', ColonyUnitTypeId: 'colony_ship', MineBuildingTypeId: 'mine', FortressTypeId: 'bulwark', UnitHealthMultiplier: 1000, StartingTechs: ['zero_g_combat_vessels'] }; },
       interface: () => ({ name, accent: '', menuText: '', first: '', hide: [], badge: '', badgeCorner: 2, panel: '', panelCorner: 6 }),
     }[kind]();
     return { uid: C.uid(), kind, data };
@@ -1845,7 +1861,7 @@ const Parts = (() => {
     ruler: ['Key', 'Name', 'Effects', 'Ai', 'Blurb'], governor: ['Key', 'Name', 'Polarity', ...Object.keys(GOVERNOR)],
     building: ['Key', 'BuildingIndex', 'Name', 'Description', 'StartUnlocked', 'FactionId', 'EffectType', 'MaxPerPlanet', 'BuildTicks', ...Object.keys(TIER_LISTS)],
     tech: ['Key', 'TechName', 'Description', 'Category', 'Branch', 'Tier', 'Weight', 'ResearchCost', 'Prerequisites', 'ModifierTypes', 'ModifierValues', 'IsShipComponent', 'WeaponCategory', 'ComponentSize', 'WeaponRange', 'EntityModifiers', 'FxLike', 'UnlocksPlanetBuildings', 'UnlocksRareResources', 'UnlocksMegastructureTypes', 'GrantsTerraform', 'GrantsFederation', 'IsRepeatable', 'MaxRepeats', 'IsExclusive', 'IconPath', 'UnlocksUnitTypes', 'UnlocksBuildingTypes', 'UnlocksModules', ...Object.keys(TECH_MORE)],
-    crisis: ['Key', 'Name', 'Behavior', 'ActorFaction', 'Story', 'WarningMonths', 'Variants', ...Object.keys(LIMITS)],
+    crisis: ['Key', 'Name', 'Behavior', 'ActorFaction', 'Story', 'WarningMonths', 'Variants', ...Object.keys(LIMITS), ...Object.keys(CRISIS_MORE)],
     invader: ['Key', 'FactionId', 'FactionName', 'Description', 'Color', 'ShipSet', 'Aggressiveness', 'Curiosity', 'Greed', 'UnitHealthMultiplier', 'StartingTechs'],
   };
   // Lines the game needs, that a modder should leave alone. They only show under Extra fields.
@@ -1936,25 +1952,25 @@ const Parts = (() => {
           if (d.WarningMonths !== (b.late ? 60 : 36)) err(`The warning must be ${b.late ? 60 : 36} months for this kind of crisis.`);
           if (b.invader && !d.ActorFaction) err('An invasion needs an invader.'); if (!b.invader && d.ActorFaction) warn('This kind of crisis has no invader.');
           if (!d.Story && !b.borrow) err('This crisis needs a story of its own. Use the button “Write its story”.'); if (!d.Story && b.borrow) warn('The story window still shows the crisis of the game. Write its own story to change that.'); }
-        if (d.ActorFaction && !has(INVADERS, d.ActorFaction)) own('invader', d.ActorFaction, 'Invader');
+        if (d.ActorFaction && !has(INVADERS, d.ActorFaction) && d.ActorFaction !== 'rogue_foundries') own('invader', d.ActorFaction, 'Invader');
         if (d.Story) { const e = p.events.find(e => e.data.id === d.Story); if (!e) err(`Its story ${d.Story} is not in this mod.`); else { if (e.data.entry?.scope !== 'manual') err('Its story must be an event that a galactic crisis starts. Change that in the start rules of the event.'); if (!JSON.stringify(e.data).includes(`"scenario":${JSON.stringify(d.Key)}`)) warn('No answer in its story helps against this crisis.'); } }
+        for (const [k, [l, , t]] of Object.entries(CRISIS_MORE)) if (has(d, k)) { if (t === 'num') range(k, 'Months of warning when an event starts it', 12, 600); else if (typeof d[k] !== (t === 'on' ? 'boolean' : 'string')) err(`${l}: the line "${k}" must be ${t === 'on' ? 'true or false' : 'a text'}.`); }
         for (const [k, [a, z, l]] of Object.entries(LIMITS)) range(k, l, a, z); const v = d.Variants || []; if (!v.length || v.length > 32 || v.some(s => !String(s).trim())) err('Write 1 to 32 first sentences, without empty lines.');
       }
-      if (x.kind === 'invader') { if (!int(d.FactionId) || d.FactionId < 9006 || d.FactionId > 9999) err('The number of an invader goes from 9006 to 9999.'); if (list(p).some(y => y !== x && y.data.FactionId === d.FactionId)) err('Two empires have the same number.'); if (!COLORS.includes(d.Color)) err('Color: choose one from the list.'); one('ShipSet', 'Ship models', SHIPSETS); for (const k of ['Aggressiveness', 'Curiosity', 'Greed']) range(k, k, 0, 1000); range('UnitHealthMultiplier', 'Ship health (in the file)', 1, 10000); techs('StartingTechs', 'First technologies'); }
+      if (x.kind === 'invader') { if (!int(d.FactionId) || d.FactionId < 9007 || d.FactionId > 9999) err('The number of an invader goes from 9007 to 9999. The game itself uses the ones below.'); if (list(p).some(y => y !== x && y.data.FactionId === d.FactionId)) err('Two empires have the same number.'); if (!COLORS.includes(d.Color)) err('Color: choose one from the list.'); one('ShipSet', 'Ship models', SHIPSETS); for (const k of ['Aggressiveness', 'Curiosity', 'Greed']) range(k, k, 0, 1000); range('UnitHealthMultiplier', 'Ship health (in the file)', 1, 10000); techs('StartingTechs', 'First technologies'); }
     }
     // The crises that events name.
     p.events.forEach(e => { const seen = new Set(); JSON.stringify(e.data, (k, v) => { if (k === 'scenario' && typeof v === 'string' && v && !seen.has(v) && !find(p, 'crisis', v)) { seen.add(v); out.push({ lvl: 'warn', msg: `The crisis "${v}" is not in this mod.`, uid: e.uid, entry: true }); } return v; }); });
     return out;
   }
   const search = (p, q) => list(p).filter(x => (title(x) + ' ' + KINDS[x.kind].label + ' ' + JSON.stringify(x.data)).toLowerCase().includes(q.toLowerCase()));
-  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, nameUp, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
+  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, nameUp, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
     list, of, title, find, make, story, rekey, governmentFits, picKey, interfaceFiles, fileData, pathOf, files, kindOf, adoptPictures, codes, codeText, validate, search, techState, STYLES, STYLE_COLORS, rolesOf, FONTS, FONTS2, LOOKS, MAP_ICONS, MENU_BUTTONS, panelFile, corners, roundable, eachEl, picFile, idName };
 })();
 </script>
 <script>
 /* Finished example mods to open, play and take apart. Free to copy into any mod, no credit needed. */
 const Examples = (() => {
-  const human = { type: 'negate', children: [{ type: 'is_ai_controlled' }] };
   const gain = (resource, amount) => ({ type: 'add_resource', resource, amount });
   const cost = (resource, amount) => [{ resource, amount }];
   // Start rules for a survey of one type of planet, until its lamp has been found.
@@ -1967,7 +1983,7 @@ const Examples = (() => {
       shows: 'An answer with a reward, a free default answer, and a rule that only human players get it.',
       events: [{
         schema_version: 1, id: 'example_drifting_cargo', start: 'found',
-        entry: { scope: 'faction', chance: 100, trigger: human },
+        entry: { scope: 'faction', chance: 100, players_only: true },
         steps: {
           found: { kind: 'choice', title: 'Drifting Cargo', text: 'Patrol ships of {faction_name} have found sealed containers tumbling through empty space. No beacon, no owner, no wreck nearby.', fallback: 'leave', choices: [
             { id: 'open', text: 'Bring them in', preview: 'Gain 150 Minerals.', effects: [gain('Minerals', 150)], next: 'opened' },
@@ -1981,7 +1997,7 @@ const Examples = (() => {
       shows: 'Costs, a second decision after half a year, two answers that share an ending, and an event that waits until the second year.',
       events: [{
         schema_version: 1, id: 'example_silent_station', start: 'signal',
-        entry: { scope: 'faction', chance: 50, trigger: { type: 'all', children: [human, { type: 'tick_at_least', tick: 720 }] } },
+        entry: { scope: 'faction', chance: 50, players_only: true, trigger: { type: 'tick_at_least', tick: 720 } },
         steps: {
           signal: { kind: 'action', title: 'The Silent Station', text: 'A research station that vanished from the charts decades ago has started to transmit again. The message is one word, repeated: "Ready."', next: 'approach' },
           approach: { kind: 'choice', title: 'The Silent Station', text: 'The station answers no calls. The council of {faction_name} must decide what to do with it.', fallback: 'ignore', choices: [
@@ -2019,7 +2035,7 @@ const Examples = (() => {
       shows: 'A start by first contact, a cost for the better reward, and a short message.',
       events: [{
         schema_version: 1, id: 'example_first_words', start: 'greeting',
-        entry: { scope: 'first_contact', trigger: human },
+        entry: { scope: 'first_contact', players_only: true },
         steps: {
           greeting: { kind: 'choice', title: 'First Words', text: 'For the first time, somebody out there has answered. All of {faction_name} waits to hear what is said next.', fallback: 'listen', choices: [
             { id: 'celebrate', text: 'Declare a day of celebration', preview: 'Costs 100 Food. Approval rises by 15%.', costs: cost('Food', 100), effects: [{ type: 'increase_approval', amount: 150 }], next: 'party' },
@@ -2033,7 +2049,7 @@ const Examples = (() => {
       shows: 'A start by a new colony, the name of the planet in the text, and a wait before the ending.',
       events: [{
         schema_version: 1, id: 'example_first_harvest', start: 'landing',
-        entry: { scope: 'colony_founded', trigger: human },
+        entry: { scope: 'colony_founded', players_only: true },
         steps: {
           landing: { kind: 'choice', title: 'First Harvest', text: 'The settlers on {planet_name} have one field ready before winter. They ask what they should plant.', fallback: 'grain', choices: [
             { id: 'grain', text: 'Plant food', preview: 'Gain 150 Food after half a year.', next: 'grain_grows' },
@@ -2050,7 +2066,7 @@ const Examples = (() => {
       shows: 'A check for each planet, a repeat with a pause of two years, and a rule that the empire owns three planets.',
       events: [{
         schema_version: 1, id: 'example_storm_season', start: 'storm',
-        entry: { scope: 'planet', chance: 20, repeat: 'repeatable', cooldown_ticks: 1440, trigger: { type: 'all', children: [human, { type: 'planet_count_at_least', count: 3 }] } },
+        entry: { scope: 'planet', chance: 20, repeat: 'repeatable', cooldown_ticks: 1440, players_only: true, trigger: { type: 'planet_count_at_least', count: 3 } },
         steps: {
           storm: { kind: 'choice', title: 'Storm Season', text: 'The sky over {planet_name} has turned dark. The harbour can be closed in time, but only just.', fallback: 'wait', choices: [
             { id: 'close', text: 'Close the harbour', preview: 'Costs 75 Minerals. Approval rises by 5%.', costs: cost('Minerals', 75), effects: [{ type: 'increase_approval', amount: 50 }] },
@@ -2088,7 +2104,7 @@ const Examples = (() => {
       shows: 'A flag that remembers the answer, and a chain that joins both events as chapters. Look at it under All events.',
       events: [{
         schema_version: 1, id: 'example_envoy_part1', start: 'stranded',
-        entry: { scope: 'faction', chance: 100, trigger: human },
+        entry: { scope: 'faction', chance: 100, players_only: true },
         chain: { id: 'example_envoy', title: 'The Stranded Envoy', chapters: 2 },
         steps: {
           stranded: { kind: 'choice', title: 'The Stranded Envoy', text: 'A small ship with a dead engine asks {faction_name} for help. The only passenger says they are an envoy, and will not say whose.', fallback: 'refuse', choices: [
@@ -2113,7 +2129,7 @@ const Examples = (() => {
       shows: 'Two flags that lead to two different events, both chapter 2, and an answer that ends the whole story. Look at it under Whole chain.',
       events: [{
         schema_version: 1, id: 'example_sleepers_part1', start: 'found',
-        entry: { scope: 'faction', chance: 100, trigger: human },
+        entry: { scope: 'faction', chance: 100, players_only: true },
         chain: { id: 'example_sleepers', title: 'The Sleeping Ship', chapters: 2 },
         steps: {
           found: { kind: 'choice', title: 'The Sleeping Ship', text: 'An old colony ship drifts into the space of {faction_name}. Its engines are cold, but four hundred sleepers are still alive on board.', fallback: 'leave', choices: [
@@ -2330,7 +2346,7 @@ const Blueprints = (() => {
     crisis: [
       { key: 'plague', name: 'Nanite plague', title: 'The Grey Bloom', about: 'Spreads from system to system. Comes with a story to edit.', data: { Behavior: 'GlassPlague', WarningMonths: 36, HoldMonths: 9, SpreadInterval: 4, Variants: ['Repair machines on a dead station have started to repair the station next door.', 'A colony reports that its walls are growing.'] } },
       { key: 'lanes', name: 'Broken hyperlanes', title: 'The Long Echo', about: 'Jumps take longer and longer. Comes with a story to edit.', data: { Behavior: 'HyperlaneResonance', WarningMonths: 36, SiteCount: 3, Variants: ['Ships arrive an hour before they leave, and then a day late.', 'Every jump drive in the sector hums the same note.'] } },
-      { key: 'machines', name: 'Machine uprising', title: 'The Unpaid Shift', about: 'An invasion by factories that had enough. Comes with a story to edit.', data: { Behavior: 'RogueFoundries', ActorFaction: 'the_converted', WarningMonths: 36, SiteCount: 3, Variants: ['The automatic shipyards of three empires went silent. Then they started to build.', 'A foundry has sent us an invoice, and a fleet to collect it.'] } },
+      { key: 'machines', name: 'Machine uprising', title: 'The Unpaid Shift', about: 'An invasion by factories that had enough. Comes with a story to edit.', data: { Behavior: 'RogueFoundries', ActorFaction: 'ai_uprising', WarningMonths: 36, SiteCount: 3, Variants: ['The automatic shipyards of three empires went silent. Then they started to build.', 'A foundry has sent us an invoice, and a fleet to collect it.'] } },
       { key: 'portal', name: 'Rift to another universe', title: 'The Open Door', about: 'A late invasion through a portal. Comes with a story to edit.', data: { Behavior: 'DimensionalFracture', ActorFaction: 'the_devourers', WarningMonths: 60, SiteCount: 3, Variants: ['The stars behind the rift are not our stars.', 'Something knocked. Then it stopped knocking.'] } },
       { key: 'dark', name: 'Dying stars', title: 'The Great Dimming', about: 'Late in the game, the light goes out. Comes with a story to edit.', data: { Behavior: 'Dimming', WarningMonths: 60, SiteCount: 4, SpreadInterval: 5, Variants: ['One star in the outer rim is a little darker than yesterday.', 'The solar farms of nine colonies report the same slow evening.'] } },
     ],
@@ -2841,7 +2857,6 @@ const Blueprints = (() => {
   /* ================= making things ================= */
   const evIds = () => P.events.map(e => e.data.id);
   const freshId = base => C.unique(C.slug(C.prefixed(base, P.prefix), 'event'), evIds());
-  const human = () => ({ type: 'negate', children: [{ type: 'is_ai_controlled' }] });
   const answer = (id, text, x = {}) => ({ id, text, preview: '', ...x });
   function eventFrom(id, key = 'empty', entry = {}) {
     const t = Templates.find(x => x.key === key), ev = { schema_version: 1, id, start: 'start', entry: { scope: 'faction', ...entry }, steps: t.steps() };
@@ -3224,6 +3239,9 @@ const Blueprints = (() => {
       oninput: e => edit(() => { const v = e.target.value; if (v === '') { if (Array.isArray(o)) o[k] = 0; else delete o[k]; } else o[k] = Math.round(Number(v) * (ten ? 10 : 1)); }, { key: id, light: true }) });
   }
   const unit = u => h('span', null, u), check = (label, on, fn, k) => h('label.row.nw', { style: 'margin:0 0 12px' }, h('input', { type: 'checkbox', checked: !!on, 'data-k': k, onchange: e => edit(() => fn(e.target.checked)) }), h('span', null, label));
+  const crisisMore = (d, keys) => keys.map(k => { const [l, about, t] = Parts.CRISIS_MORE[k], q = 'p.' + k, hint = about ? h('p.hint', null, about) : null;
+    return t === 'on' ? h('label.opt', null, h('input', { type: 'checkbox', 'data-k': q, checked: d[k] === true, onchange: e => edit(() => setOr(d, k, e.target.checked)) }), h('span', null, l, about ? h('small', null, about) : null))
+      : lab(l, t === 'num' ? numIn(d, k, q, l, { min: 12 }) : h('textarea', { rows: 2, 'data-k': q, 'aria-label': l, value: d[k] ?? '', oninput: e => edit(() => setOr(d, k, e.target.value), { key: q, light: true }) }), hint); });
   const more = (title, open, ...x) => h('details.more', { open: open ? '' : null }, h('summary', null, title), x);
   const colorDot = c => h('span.dot', { style: `background:${({ 'hot pink': 'hotpink', 'deep blue': '#1a3fb0', 'deep purple': '#4b1a86', 'neon blue': '#2f6bff', 'near-black': '#1b1b1f', rose: '#e0607e', forest: '#1f6b35', sand: '#d6be8a', ice: '#bfe9f5', cobalt: '#0047ab', mint: '#98e6c0', ochre: '#cc7722', vermilion: '#e34234', 'sea blue': '#1f7a9c', blush: '#e8a0a8', moss: '#6b7f3a', wine: '#722f37', copper: '#b87333', periwinkle: '#a3a8f0', lemon: '#f5e94a', slate: '#64748b', emerald: '#2fae6e', amber: '#ffbf00' })[c] || (/^#?[\w ]+$/.test(c) ? String(c).replace(/ /g, '') : 'none')}` });
   /* Lines with a choice and a number, such as bonuses. rows: [name, number]; put saves them. */
@@ -3488,15 +3506,17 @@ const Blueprints = (() => {
     crisis(d) {
       const b = Parts.BEHAVIORS[d.Behavior] || {}, st = P.events.find(e => e.data.id === d.Story), stories = P.events.filter(e => e.data.entry?.scope === 'manual');
       const write = () => { const data = Parts.story(P, { data: d }), uid = C.uid(); edit(() => { P.events.push({ uid, data, auto: false }); d.Story = data.id; }); toast('The story is in the list, as an event. Open it to write your texts.', false, true); };
-      return [lab('Name', txt(d, 'Name', 'p.name')), lab('Type of crisis', pick(d.Behavior, Object.entries(Parts.BEHAVIORS).map(([k, v]) => [k, `${v.name} (${v.late ? 'late game' : 'mid-game'}${v.invader ? ', invasion' : ''})`]), v => edit(() => { d.Behavior = v; const n = Parts.BEHAVIORS[v]; d.WarningMonths = n.late ? 60 : 36; if (!n.invader) delete d.ActorFaction; else if (!d.ActorFaction) d.ActorFaction = Parts.of(P, 'invader')[0]?.data.Key || (n.late ? 'the_devourers' : 'the_converted'); }), 'p.beh', 'Type of crisis'), h('p.hint', null, b.about)),
+      return [lab('Name', txt(d, 'Name', 'p.name')), lab('Type of crisis', pick(d.Behavior, Object.entries(Parts.BEHAVIORS).map(([k, v]) => [k, `${v.name} (${v.late ? 'late game' : 'mid-game'}${v.invader ? ', invasion' : ''})`]), v => edit(() => { d.Behavior = v; const n = Parts.BEHAVIORS[v]; d.WarningMonths = n.late ? 60 : 36; if (!n.invader) delete d.ActorFaction; else if (!d.ActorFaction) d.ActorFaction = Parts.of(P, 'invader')[0]?.data.Key || (n.late ? 'the_devourers' : v === 'RogueFoundries' ? 'ai_uprising' : 'the_converted'); }), 'p.beh', 'Type of crisis'), h('p.hint', null, b.about)),
         b.invader || d.ActorFaction ? lab('Invader', pick(d.ActorFaction || '', [...Parts.of(P, 'invader').filter(i => i.data.Key).map(i => [i.data.Key, Parts.title(i) + ' (yours)']), ...opts(Parts.INVADERS)], v => edit(() => { d.ActorFaction = v; }), 'p.inv', 'Invader'), h('p.hint', null, 'Add an Invader to your mod to use your own.')) : null,
         h('h2.sec', null, 'Story'), st ? h('div.linkrow', null, h('button.t', { 'data-k': 'p.openstory', onclick: () => { sel = { ...sel, view: 'event' }; select(st.uid, st.data.start); } }, 'Open the story: ' + C.evTitle(st.data))) : h('div', null, h('p.hint', { style: 'margin:0 0 8px' }, `The window where players read about the crisis and help against it.${b.borrow ? ' Without it, the game shows the story of its own crisis.' : ' This kind of crisis needs one.'}`), h('button.primary', { 'data-k': 'p.write', onclick: write }, 'Write its story')),
         stories.length > (st ? 1 : 0) || (st && b.borrow) ? lab('Use', pick(d.Story || '', [['', b.borrow ? 'The story of the game' : 'None'], ...stories.map(e => [e.data.id, C.evTitle(e.data)])], v => edit(() => setOr(d, 'Story', v)), 'p.story', 'Story')) : null,
         h('h2.sec', null, 'Opening lines of the crisis report'), h('p.hint', { style: 'margin:0 0 8px' }, 'The game picks one. Later lines make a harder start, so put the mildest first.'), (d.Variants = d.Variants || []).map((v, i) => h('div.line', null, h('input', { value: v, 'data-k': 'p.v' + i, 'aria-label': 'First sentence ' + (i + 1), placeholder: 'A red algae spreads through the water supplies.', oninput: e => edit(() => { d.Variants[i] = e.target.value; }, { key: 'p.v' + i, light: true }) }), d.Variants.length > 1 ? del('Remove', () => d.Variants.splice(i, 1)) : null)), d.Variants.length < 32 ? h('button.link', { onclick: () => edit(() => d.Variants.push('')) }, '+ Sentence') : null,
         h('h2.sec', null, 'Numbers'), Object.entries(Parts.LIMITS).filter(([k]) => k !== 'WaveInterval' || !b.invader).map(([k, [a, z, l]]) => h('div.line', null, h('span.grow', null, l), numIn(d, k, 'p.' + k, l, { min: a }), h('span.hint', { style: 'width:80px;margin:0' }, `${a} to ${z}`))),
-        h('p.hint', null, `Players get ${b.late ? 'five' : 'three'} years of warning. The game sets that for this kind of crisis.`)];
+        h('p.hint', { style: 'margin-bottom:10px' }, `Players get ${b.late ? 'five' : 'three'} years of warning. The game sets that for this kind of crisis.`),
+        crisisMore(d, ['ExactSites', 'OncePerGalaxy']),
+        more('When an event starts this crisis', ['StoryAnyTime', 'AtCore', 'StoryWarningMonths', 'StoryText', 'LandingText'].some(k => has(d, k)), h('p.hint', { style: 'margin:0 0 8px' }, 'An event can start it with the effect “Start a galactic crisis”. All of this is optional.'), crisisMore(d, ['StoryAnyTime', 'AtCore', 'StoryWarningMonths', 'StoryText', 'LandingText']))];
     },
-    invader: d => [lab('Name', txt(d, 'FactionName', 'p.name')), lab('Description', txt(d, 'Description', 'p.desc', { area: 1, rows: 3 })), h('div.two', null, lab('Faction color', h('div.line', { style: 'margin:0' }, colorDot(d.Color), pick(d.Color, Parts.COLORS.map(c => [c, c]), v => edit(() => { d.Color = v; }), 'p.color', 'Faction color'))), lab('Ship models', pick(d.ShipSet, opts(Parts.SHIPSETS), v => edit(() => { d.ShipSet = v; }), 'p.ships', 'Ship models')), lab('Ship health (%)', numIn(d, 'UnitHealthMultiplier', 'p.hp', 'Ship health', { ten: 1, min: 1 }), h('p.hint', null, '100 is normal, 120 lasts 20% longer.')), lab('Number', numIn(d, 'FactionId', 'p.fid', 'Number', { min: 9006 }), h('p.hint', null, '9006 to 9999.'))),
+    invader: d => [lab('Name', txt(d, 'FactionName', 'p.name')), lab('Description', txt(d, 'Description', 'p.desc', { area: 1, rows: 3 })), h('div.two', null, lab('Faction color', h('div.line', { style: 'margin:0' }, colorDot(d.Color), pick(d.Color, Parts.COLORS.map(c => [c, c]), v => edit(() => { d.Color = v; }), 'p.color', 'Faction color'))), lab('Ship models', pick(d.ShipSet, opts(Parts.SHIPSETS), v => edit(() => { d.ShipSet = v; }), 'p.ships', 'Ship models')), lab('Ship health (%)', numIn(d, 'UnitHealthMultiplier', 'p.hp', 'Ship health', { ten: 1, min: 1 }), h('p.hint', null, '100 is normal, 120 lasts 20% longer.')), lab('Number', numIn(d, 'FactionId', 'p.fid', 'Number', { min: 9007 }), h('p.hint', null, '9007 to 9999.'))),
       h('div.lbl', null, 'Technologies its ships are built with'), techList(d, 'StartingTechs', 'p.st'), h('p.hint', null, 'Choose this invader in a crisis. The game decides how large its fleets are.')],
     interface(d, x) {
       const setPic = (slot, url) => edit(() => { const key = Parts.picKey(x, slot), { [key]: _, ...rest } = P.pics || {}; P.pics = url ? { ...rest, [key]: url } : rest; });
@@ -4430,7 +4450,7 @@ const Blueprints = (() => {
       const en = ev.entry || {}, bits = [], from = C.linksInto(P.events, P.events.find(e => e.uid === uid)); C.walkTrigger(en.trigger, t => { if (!['all', 'any', 'negate'].includes(t.type)) bits.push(t); });
       return [h('button.node.entry.k-entry', { style: box(n.ay, n.h), 'data-node': 'entry', 'data-uid': uid, 'data-k': `n.${uid}.entry`, class: (mine && !many.size && sel.node === 'entry' ? 'sel' : '') + bad(p => p.entry), onclick: () => select(uid, 'entry') },
         h('b', null, 'Start rules'), from.length ? h('span.txt.starts', { style: '-webkit-line-clamp:1' }, `After “${from[0].i == null ? from[0].c.title || from[0].step : from[0].c.text || from[0].c.id}”${from.length > 1 ? ` or ${from.length - 1} more` : ''}`) : h('span.txt', { style: '-webkit-line-clamp:1' }, en.scope === 'manual' ? 'Started by the game' : en.scope === 'planet' ? 'Each planet, monthly' : en.scope === 'faction' ? 'Each empire, monthly' : en.scope === 'colony_founded' ? 'Colony founded' : en.scope === 'first_contact' ? 'First contact' : en.scope === 'survey' ? 'Science ship survey' : en.scope || '?'),
-        h('span.txt', null, `${en.scope === 'manual' ? 'A crisis starts it' : en.chance ? en.chance / 10 + '% chance' : 'Always'}, ${bits.length ? `${bits.length} condition${bits.length > 1 ? 's' : ''}` : 'no conditions'}${en.repeat === 'repeatable' ? ', repeats' : ''}`))];
+        h('span.txt', null, `${en.scope === 'manual' ? 'A crisis starts it' : en.chance ? en.chance / 10 + '% chance' : 'Always'}, ${bits.length ? `${bits.length} condition${bits.length > 1 ? 's' : ''}` : 'no conditions'}${en.repeat === 'repeatable' ? ', repeats' : ''}${en.players_only ? ', only human players' : ''}`))];
     }
     const s = ev.steps[n.step], isOn = mine && (many.size ? many.has(n.key) : sel.node === n.step && sel.choice === (n.choice ?? null));
     const fxOf = c => { const starts = C.linksFrom(P.events, uid, c); return [...(c.costs || []).map(x => h('span.down', null, `−${x.amount} ${x.resource}`)), ...(c.effects || []).filter(e => e.type !== 'roll_variable' && ( c.next || e.type !== 'set_flag' || !starts.some(x => C.wants(x.data).includes(e.flag)))).map(e => h('span', { class: e.type === 'set_flag' ? 'starts' : /^decrease/.test(e.type) ? 'down' : /^(add_r|add_m|gain|increase)/.test(e.type) ? 'up' : '' }, (e.type === 'set_flag' && starts.find(x => C.wants(x.data).includes(e.flag))) ? '→ ' + nextName(starts.find(x => C.wants(x.data).includes(e.flag))) : C.fxShort(e)))].flatMap((x, i) => i ? [', ', x] : [x]); };
@@ -4739,12 +4759,11 @@ const Blueprints = (() => {
     const kids = (g, k) => { const ch = g.children = g.children || []; return [ch.map((c, i) => row(c, v => { v ? ch[i] = v : ch.splice(i, 1); }, k + i + '.')), h('button.link', { onclick: () => edit(() => ch.push({ type: 'tick_at_least', tick: C.YEAR })) }, '+ Condition')]; };
     const add = c => edit(() => { const t = en.trigger; en.trigger = !t ? c : t.type === 'all' ? ((t.children = t.children || []).push(c), t) : { type: 'all', children: [t, c] }; });
     const t = en.trigger, setRoot = v => { if (v) en.trigger = v; else delete en.trigger; };
-    let hasHuman = false; C.walkTrigger(t, (x, n) => { if (x.type === 'is_ai_controlled' && n) hasHuman = true; });
     return h('div', null,
-      !t ? h('p.hint', null, 'No conditions: every empire can get this event.')
+      !t ? h('p.hint', null, en.players_only ? 'No conditions: every human player can get this event.' : 'No conditions: every empire can get this event.')
         : t.type === 'all' && t.children ? [h('p.hint', { style: 'margin-bottom:8px' }, 'All of these must be true.'), t.children.map((c, i) => row(c, v => { v ? t.children[i] = v : t.children.splice(i, 1); if (!t.children.length) setRoot(null); else if (t.children.length === 1) setRoot(t.children[0]); }, 't' + i + '.'))]
           : row(t, setRoot, 't.'),
-      h('div.row', null, h('button.link', { onclick: () => add({ type: 'tick_at_least', tick: C.YEAR }) }, '+ Condition'), hasHuman ? null : h('button.link', { onclick: () => add(human()) }, '+ Only human players')));
+      h('div.row', null, h('button.link', { onclick: () => add({ type: 'tick_at_least', tick: C.YEAR }) }, '+ Condition')));
   }
   // Both halves of an event stay one click away, also when the tree is scrolled.
   const lastStep = {};
@@ -4753,6 +4772,7 @@ const Blueprints = (() => {
     return h('div.seg.wide', null, h('button', { class: on ? 'on' : '', onclick: () => select(sel.uid, 'entry') }, 'Start rules'),
       h('button', { class: on ? '' : 'on', disabled: !has(ev.steps, back), onclick: () => (on || sel.choice != null) && select(sel.uid, back) }, on ? 'Story step' : 'Step: ' + (ev.steps[sel.node].title || sel.node)));
   }
+  const isHuman = t => t?.type === 'negate' && t.children?.length === 1 && t.children[0].type === 'is_ai_controlled', onlyHumans = en => isHuman(en.trigger) || (en.trigger?.type === 'all' && !!en.trigger.children?.some(isHuman));
   function idBox(ev, e) {
     const box = name(ev.id, 'evid', v => changeId(e, v, 'Change the event id?'), 'Event id');
     // Only a mod that uses codes points out an id without one.
@@ -4792,6 +4812,10 @@ const Blueprints = (() => {
       h('div.lbl', null, 'Chance each time (%)'), h('div.line', { style: 'margin-bottom:12px' }, pct, hint),
       lab('How often', pick(en.repeat || 'once_per_empire', Object.entries(C.REPEATS).filter(([v]) => v !== 'once_per_site' || en.scope === 'survey'), v => edit(() => { if (v === 'repeatable') { en.repeat = v; en.cooldown_ticks = en.cooldown_ticks || 1440; } else { if (v === 'once_per_site') en.repeat = v; else delete en.repeat; delete en.cooldown_ticks; } }), 'repeat')),
       en.repeat === 'repeatable' ? [h('div.lbl', null, 'Wait between two starts'), h('div.line', null, timeIn(en, 'cooldown_ticks', 'cool'))] : null,
+      en.scope === 'manual' ? null : h('label.opt', null, h('input', { type: 'checkbox', 'data-k': 'players', checked: !!en.players_only || onlyHumans(en), onchange: x => { const on = x.target.checked; edit(() => {
+        if (on) { en.players_only = true; return; } delete en.players_only; const t = en.trigger; // the older way was a condition
+        if (isHuman(t)) delete en.trigger; else if (t?.type === 'all' && t.children) { t.children = t.children.filter(c => !isHuman(c)); if (!t.children.length) delete en.trigger; else if (t.children.length === 1) en.trigger = t.children[0]; }
+      }); } }), h('span', null, 'Only human players', h('small', null, 'Computer empires never get this event.'))),
       h('h3', null, 'Conditions'), trigger(ev),
       h('h3', null, 'Chain'),
       lab('Part of a longer story', pick(ch ? ch.id : '', [['', 'No, a single event'], ...cs.map(c => [c.id, c.title || c.id]), ['__new', 'New chain…']], v => edit(() => {

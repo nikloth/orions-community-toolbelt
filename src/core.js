@@ -13,6 +13,7 @@ const Core = (() => {
   const pct = n => `${Math.round(Number(n) || 0) / 10}%`;
   const EFFECTS = {
     add_resource: { label: 'Give resource', f: { resource: 'res', amount: 'num' }, def: { resource: 'Minerals', amount: 100 } },
+    lose_resource: { label: 'Take resource (as much as there is)', f: { resource: 'res', amount: 'num' }, def: { resource: 'Energy', amount: 100 } },
     increase_approval: { label: 'Raise approval', f: { amount: 'pct' }, def: { amount: 100 } },
     decrease_approval: { label: 'Lower approval', f: { amount: 'pct' }, def: { amount: 100 } },
     increase_stability: { label: 'Raise stability', f: { amount: 'pct' }, def: { amount: 100 } },
@@ -63,7 +64,7 @@ const Core = (() => {
   const REPEATS = { once_per_empire: 'Once per empire', repeatable: 'Can happen again', once_per_site: 'Once per planet' };
   const KNOWN = {
     event: ['schema_version', 'id', 'start', 'entry', 'chain', 'variables', 'targets', 'steps'],
-    entry: ['scope', 'site', 'unmarked', 'chance', 'repeat', 'cooldown_ticks', 'trigger', 'faction_id'],
+    entry: ['scope', 'site', 'unmarked', 'chance', 'repeat', 'cooldown_ticks', 'trigger', 'faction_id', 'players_only'],
     chain: ['id', 'title', 'chapters', 'labels', 'hints'],
     choice: ['id', 'text', 'preview', 'ai_weight', 'costs', 'effects', 'next'],
     step: ['kind', 'chapter', 'tone', 'title', 'text', 'ticks', 'months_from', 'weighted', 'timeout_ticks', 'fallback', 'choices', 'branches', 'effects', 'next', 'abandon'],
@@ -403,6 +404,7 @@ const Core = (() => {
     const a = e.amount ?? '?';
     switch (e.type) {
       case 'add_resource': return `+${a} ${e.resource}`;
+      case 'lose_resource': return `−${a} ${e.resource}`;
       case 'increase_approval': return `Approval +${e.amount == null ? '?' : pct(e.amount)}`;
       case 'decrease_approval': return `Approval −${e.amount == null ? '?' : pct(e.amount)}`;
       case 'increase_stability': return `Stability +${e.amount == null ? '?' : pct(e.amount)}`;
@@ -426,6 +428,8 @@ const Core = (() => {
     if (costs.length) out.push(`Costs ${list(costs)}.`);
     const g = fx.filter(e => e.type === 'add_resource').map(e => `${e.amount} ${e.resource}`);
     if (g.length) out.push(`Gain ${list(g)}.`);
+    const lost = fx.filter(e => e.type === 'lose_resource').map(e => `${e.amount} ${e.resource}`);
+    if (lost.length) out.push(`Lose up to ${list(lost)}.`);
     for (const e of fx) {
       const m = /^(increase|decrease)_(approval|stability)$/.exec(e.type);
       if (m) out.push(`${m[2][0].toUpperCase() + m[2].slice(1)} ${m[1] === 'increase' ? 'rises' : 'falls'} by ${pct(e.amount)}.`);
@@ -443,6 +447,7 @@ const Core = (() => {
     (choice.costs || []).forEach(c => add(c.resource, -c.amount));
     (choice.effects || []).forEach(e => {
       if (e.type === 'add_resource') add(e.resource, e.amount);
+      if (e.type === 'lose_resource') add(e.resource, -e.amount);
       if (e.type === 'add_modifier') add(VALUES.modifier[e.modifier] || e.modifier, e.value);
       if (e.type === 'add_rare_resource') add(VALUES.resource[e.resource] || e.resource, e.amount);
       if (e.type === 'gain_standing') add('Standing', e.value);
@@ -802,6 +807,7 @@ const Core = (() => {
         if (has(en, 'repeat') && !has(REPEATS, en.repeat)) err(`Unknown repeat "${en.repeat}".`, at);
         if (en.scope === 'manual' && !(p.parts || []).some(x => x.kind === 'crisis' && x.data.Story === ev.id)) warn(`Only a galactic crisis can start this event. Its scenario file must have the line "Story": "${ev.id}".${/^galaxy_crisis_/.test(ev.id) ? '' : ' The id should begin with galaxy_crisis_.'}`, at);
         if (has(en, 'faction_id') && !posInt(en.faction_id)) err('The number of the empire must be a whole number above 0.', at);
+        if (has(en, 'players_only') && typeof en.players_only !== 'boolean') err('"players_only" must be true or false.', at);
         if (en.scope === 'survey' || en.site) {
           seenUse.add(uid);
           if (!ev.targets?.site) err('The event needs its place under "targets". Choose Checked again to add it.', at);
@@ -857,7 +863,7 @@ const Core = (() => {
         if ((kind === 'action' || kind === 'wait') && !s.next) err('Choose which step comes next.', sa);
         if (kind === 'wait' && !posInt(s.ticks)) err('Set how long to wait.', sa);
         if (kind === 'choice' || kind === 'action' || kind === 'end') (s.effects || []).forEach(e => {
-          if (e.type !== 'roll_variable') return e.type === 'remove_resource' ? err('remove_resource is refused in events. Use a cost instead.', sa) : params(e, EFFECTS, 'Effect', sa);
+          if (e.type !== 'roll_variable') return e.type === 'remove_resource' ? err('remove_resource is refused in events. Use a cost, or the effect “Take resource”, instead.', sa) : params(e, EFFECTS, 'Effect', sa);
           fields(e, ['type', 'variable', 'min', 'max'], 'Roll', sa);
           if (!has(ev.variables || {}, e.variable)) err(`The roll uses "${e.variable}", which is not in the event's variables.`, sa);
           if (!posInt(e.min) || !posInt(e.max) || e.min > e.max) err('The shortest time must be 1 month or more, and not longer than the longest.', sa);
@@ -905,7 +911,7 @@ const Core = (() => {
               else if (!RES.includes(x.resource)) err(`Cost: "${x.resource ?? ''}" is not a resource.`, ca);
               if (!posInt(x.amount)) err('Cost: amount must be a whole number above 0.', ca);
             });
-            (c.effects || []).forEach(e => e.type === 'remove_resource' ? err('remove_resource is refused in events. Use a cost instead.', ca) : params(e, EFFECTS, 'Effect', ca));
+            (c.effects || []).forEach(e => e.type === 'remove_resource' ? err('remove_resource is refused in events. Use a cost, or the effect “Take resource”, instead.', ca) : params(e, EFFECTS, 'Effect', ca));
           });
         }
       }

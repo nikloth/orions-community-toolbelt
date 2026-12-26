@@ -486,7 +486,6 @@
   /* ================= making things ================= */
   const evIds = () => P.events.map(e => e.data.id);
   const freshId = base => C.unique(C.slug(C.prefixed(base, P.prefix), 'event'), evIds());
-  const human = () => ({ type: 'negate', children: [{ type: 'is_ai_controlled' }] });
   const answer = (id, text, x = {}) => ({ id, text, preview: '', ...x });
   function eventFrom(id, key = 'empty', entry = {}) {
     const t = Templates.find(x => x.key === key), ev = { schema_version: 1, id, start: 'start', entry: { scope: 'faction', ...entry }, steps: t.steps() };
@@ -853,7 +852,7 @@
       const en = ev.entry || {}, bits = [], from = C.linksInto(P.events, P.events.find(e => e.uid === uid)); C.walkTrigger(en.trigger, t => { if (!['all', 'any', 'negate'].includes(t.type)) bits.push(t); });
       return [h('button.node.entry.k-entry', { style: box(n.ay, n.h), 'data-node': 'entry', 'data-uid': uid, 'data-k': `n.${uid}.entry`, class: (mine && !many.size && sel.node === 'entry' ? 'sel' : '') + bad(p => p.entry), onclick: () => select(uid, 'entry') },
         h('b', null, 'Start rules'), from.length ? h('span.txt.starts', { style: '-webkit-line-clamp:1' }, `After “${from[0].i == null ? from[0].c.title || from[0].step : from[0].c.text || from[0].c.id}”${from.length > 1 ? ` or ${from.length - 1} more` : ''}`) : h('span.txt', { style: '-webkit-line-clamp:1' }, en.scope === 'manual' ? 'Started by the game' : en.scope === 'planet' ? 'Each planet, monthly' : en.scope === 'faction' ? 'Each empire, monthly' : en.scope === 'colony_founded' ? 'Colony founded' : en.scope === 'first_contact' ? 'First contact' : en.scope === 'survey' ? 'Science ship survey' : en.scope || '?'),
-        h('span.txt', null, `${en.scope === 'manual' ? 'A crisis starts it' : en.chance ? en.chance / 10 + '% chance' : 'Always'}, ${bits.length ? `${bits.length} condition${bits.length > 1 ? 's' : ''}` : 'no conditions'}${en.repeat === 'repeatable' ? ', repeats' : ''}`))];
+        h('span.txt', null, `${en.scope === 'manual' ? 'A crisis starts it' : en.chance ? en.chance / 10 + '% chance' : 'Always'}, ${bits.length ? `${bits.length} condition${bits.length > 1 ? 's' : ''}` : 'no conditions'}${en.repeat === 'repeatable' ? ', repeats' : ''}${en.players_only ? ', only human players' : ''}`))];
     }
     const s = ev.steps[n.step], isOn = mine && (many.size ? many.has(n.key) : sel.node === n.step && sel.choice === (n.choice ?? null));
     const fxOf = c => { const starts = C.linksFrom(P.events, uid, c); return [...(c.costs || []).map(x => h('span.down', null, `−${x.amount} ${x.resource}`)), ...(c.effects || []).filter(e => e.type !== 'roll_variable' && ( c.next || e.type !== 'set_flag' || !starts.some(x => C.wants(x.data).includes(e.flag)))).map(e => h('span', { class: e.type === 'set_flag' ? 'starts' : /^decrease/.test(e.type) ? 'down' : /^(add_r|add_m|gain|increase)/.test(e.type) ? 'up' : '' }, (e.type === 'set_flag' && starts.find(x => C.wants(x.data).includes(e.flag))) ? '→ ' + nextName(starts.find(x => C.wants(x.data).includes(e.flag))) : C.fxShort(e)))].flatMap((x, i) => i ? [', ', x] : [x]); };
@@ -1162,12 +1161,11 @@
     const kids = (g, k) => { const ch = g.children = g.children || []; return [ch.map((c, i) => row(c, v => { v ? ch[i] = v : ch.splice(i, 1); }, k + i + '.')), h('button.link', { onclick: () => edit(() => ch.push({ type: 'tick_at_least', tick: C.YEAR })) }, '+ Condition')]; };
     const add = c => edit(() => { const t = en.trigger; en.trigger = !t ? c : t.type === 'all' ? ((t.children = t.children || []).push(c), t) : { type: 'all', children: [t, c] }; });
     const t = en.trigger, setRoot = v => { if (v) en.trigger = v; else delete en.trigger; };
-    let hasHuman = false; C.walkTrigger(t, (x, n) => { if (x.type === 'is_ai_controlled' && n) hasHuman = true; });
     return h('div', null,
-      !t ? h('p.hint', null, 'No conditions: every empire can get this event.')
+      !t ? h('p.hint', null, en.players_only ? 'No conditions: every human player can get this event.' : 'No conditions: every empire can get this event.')
         : t.type === 'all' && t.children ? [h('p.hint', { style: 'margin-bottom:8px' }, 'All of these must be true.'), t.children.map((c, i) => row(c, v => { v ? t.children[i] = v : t.children.splice(i, 1); if (!t.children.length) setRoot(null); else if (t.children.length === 1) setRoot(t.children[0]); }, 't' + i + '.'))]
           : row(t, setRoot, 't.'),
-      h('div.row', null, h('button.link', { onclick: () => add({ type: 'tick_at_least', tick: C.YEAR }) }, '+ Condition'), hasHuman ? null : h('button.link', { onclick: () => add(human()) }, '+ Only human players')));
+      h('div.row', null, h('button.link', { onclick: () => add({ type: 'tick_at_least', tick: C.YEAR }) }, '+ Condition')));
   }
   // Both halves of an event stay one click away, also when the tree is scrolled.
   const lastStep = {};
@@ -1176,6 +1174,7 @@
     return h('div.seg.wide', null, h('button', { class: on ? 'on' : '', onclick: () => select(sel.uid, 'entry') }, 'Start rules'),
       h('button', { class: on ? '' : 'on', disabled: !has(ev.steps, back), onclick: () => (on || sel.choice != null) && select(sel.uid, back) }, on ? 'Story step' : 'Step: ' + (ev.steps[sel.node].title || sel.node)));
   }
+  const isHuman = t => t?.type === 'negate' && t.children?.length === 1 && t.children[0].type === 'is_ai_controlled', onlyHumans = en => isHuman(en.trigger) || (en.trigger?.type === 'all' && !!en.trigger.children?.some(isHuman));
   function idBox(ev, e) {
     const box = name(ev.id, 'evid', v => changeId(e, v, 'Change the event id?'), 'Event id');
     // Only a mod that uses codes points out an id without one.
@@ -1215,6 +1214,10 @@
       h('div.lbl', null, 'Chance each time (%)'), h('div.line', { style: 'margin-bottom:12px' }, pct, hint),
       lab('How often', pick(en.repeat || 'once_per_empire', Object.entries(C.REPEATS).filter(([v]) => v !== 'once_per_site' || en.scope === 'survey'), v => edit(() => { if (v === 'repeatable') { en.repeat = v; en.cooldown_ticks = en.cooldown_ticks || 1440; } else { if (v === 'once_per_site') en.repeat = v; else delete en.repeat; delete en.cooldown_ticks; } }), 'repeat')),
       en.repeat === 'repeatable' ? [h('div.lbl', null, 'Wait between two starts'), h('div.line', null, timeIn(en, 'cooldown_ticks', 'cool'))] : null,
+      en.scope === 'manual' ? null : h('label.opt', null, h('input', { type: 'checkbox', 'data-k': 'players', checked: !!en.players_only || onlyHumans(en), onchange: x => { const on = x.target.checked; edit(() => {
+        if (on) { en.players_only = true; return; } delete en.players_only; const t = en.trigger; // the older way was a condition
+        if (isHuman(t)) delete en.trigger; else if (t?.type === 'all' && t.children) { t.children = t.children.filter(c => !isHuman(c)); if (!t.children.length) delete en.trigger; else if (t.children.length === 1) en.trigger = t.children[0]; }
+      }); } }), h('span', null, 'Only human players', h('small', null, 'Computer empires never get this event.'))),
       h('h3', null, 'Conditions'), trigger(ev),
       h('h3', null, 'Chain'),
       lab('Part of a longer story', pick(ch ? ch.id : '', [['', 'No, a single event'], ...cs.map(c => [c.id, c.title || c.id]), ['__new', 'New chain…']], v => edit(() => {

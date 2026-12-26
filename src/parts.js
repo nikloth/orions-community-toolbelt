@@ -39,8 +39,8 @@ const Parts = (() => {
   const TIER_LISTS = { TierJobs: 'Jobs', TierEffectValues: 'Produces per month', TierCostMinerals: 'Build cost: minerals', TierCostEnergy: 'Build cost: energy', TierCostAlloy: 'Build cost: alloys', TierUpkeepMinerals: 'Upkeep per month: minerals', TierUpkeepEnergy: 'Upkeep per month: energy' };
   /* late: comes late in the game, 60 months of warning. invader: needs an enemy empire. */
   const BEHAVIORS = {
-    ConvertedSignal: { name: 'Converted Signal', invader: 1, borrow: 1, about: 'Invasion. Beaten by closing all sites and destroying every armed ship.' },
-    RogueFoundries: { name: 'Rogue Foundries', invader: 1, about: 'Invasion. Beaten by closing all sites and destroying every armed ship.' },
+    ConvertedSignal: { name: 'The Converted', invader: 1, borrow: 1, about: 'Invasion. Beaten by closing all sites and destroying every armed ship.' },
+    RogueFoundries: { name: 'AI Uprising', invader: 1, borrow: 1, about: 'Invasion. Beaten by closing all sites and destroying every armed ship.' },
     GlassPlague: { name: 'Glass Plague', about: 'Spreads from system to system. Colonies there lose people. Beaten by research and engineering.' },
     HyperlaneResonance: { name: 'Hyperlane Resonance', sites: 1, about: 'Spreads. Jumps out of its systems take longer. Ends by itself after 12 years. Beaten by research and closing all sites.' },
     DevourerMigration: { name: 'Devourer Migration', late: 1, invader: 1, borrow: 1, about: 'Invasion. Colonies it holds for two years lose people. Beaten like every invasion.' },
@@ -48,7 +48,17 @@ const Parts = (() => {
     Dimming: { name: 'Dimming', late: 1, sites: 1, about: 'Spreads. Empires in its reach lose energy and food income. Beaten by research and closing all sites.' },
     CustodianUltimatum: { name: 'Custodian Ultimatum', late: 1, invader: 1, about: 'Invasion of the empires that do not give in. Beaten like an invasion, or when everyone gives in.' },
   };
-  const INVADERS = { the_converted: 'The Converted (from the game)', the_devourers: 'The Devourers (from the game)' };
+  const INVADERS = { the_converted: 'The Converted (from the game)', ai_uprising: 'AI Uprising (from the game)', the_devourers: 'The Devourers (from the game)', the_visitors: 'The Visitors (from the game)' };
+  /* Lines of a crisis that can be left out: [label, what it does, kind]. */
+  const CRISIS_MORE = {
+    ExactSites: ['The same number of sites on every map', 'Without this, a bigger galaxy gets more sites. When an event starts the crisis, the sites are close to the empire that caused it.', 'on'],
+    OncePerGalaxy: ['Comes at most once in a galaxy', '', 'on'],
+    StoryAnyTime: ['Can start before its time has come', 'Without this, the crisis waits for the year the player chose.', 'on'],
+    AtCore: ['Opens around the center of the galaxy', '', 'on'],
+    StoryWarningMonths: ['Months of warning', '12 to 600. Empty: the usual warning.', 'num'],
+    StoryText: ['Text when an event starts it', 'Every empire reads this.', 'text'],
+    LandingText: ['Text when it lands', 'Every empire reads this.', 'text'],
+  };
   const LIMITS = { BaseWork: [60, 600, 'Shared research and engineering needed'], SiteCount: [1, 9, 'Crisis sites at the start'], HoldMonths: [1, 24, 'Months the solution must last'], SpreadInterval: [3, 12, 'Months until it spreads further'], WaveInterval: [6, 36, 'Months between waves'], Weight: [50, 150, 'Weight: chance to be chosen (100 is normal)'] };
   const MENU = { button_continue: 'Continue', button_new_game: 'New campaign', button_load: 'Load', button_multiplayer: 'Multiplayer', button_mods: 'Mods', button_settings: 'Settings', button_game_guide: 'Game guide', button_about: 'About', button_quit: 'Quit', main_menu_discord: 'Discord line' };
   const HIDEABLE = ['button_multiplayer', 'button_game_guide', 'button_about', 'main_menu_discord'];
@@ -102,7 +112,7 @@ const Parts = (() => {
       building: () => { const taken = of(p, 'building').map(x => x.data.BuildingIndex); return { Key, BuildingIndex: FREE_BUILDINGS.slice().reverse().find(i => !taken.includes(i)) ?? 27, Name: name.toUpperCase(), Description: '', StartUnlocked: true, FactionId: -1, EffectType: 'EnergyIncome', MaxPerPlanet: 1, TierJobs: [1, 2, 3], BuildTicks: 40, TierCostMinerals: [200, 300, 400], TierCostEnergy: [100, 200, 300], TierCostAlloy: [0, 0, 0], TierEffectValues: [8, 16, 24], TierUpkeepMinerals: [4, 8, 12] }; },
       tech: () => ({ Key, TechName: name, Description: '', Category: 'Physics', Branch: 'Economy', Tier: 1, Weight: 70, ResearchCost: 2000, ModifierTypes: ['EnergyIncome'], ModifierValues: [100] }),
       crisis: () => ({ Key, Name: name, Behavior: 'GlassPlague', WarningMonths: 36, BaseWork: 150, SiteCount: 4, WaveInterval: 24, HoldMonths: 6, SpreadInterval: 4, Weight: 100, Variants: [''] }),
-      invader: () => { let id; do id = 9006 + Math.floor(Math.random() * 994); while (used.includes(id)); return { Key, FactionId: id, FactionName: name, Description: '', Color: 'wine', ShipSet: 'Shipset_4', Aggressiveness: 1000, Curiosity: 100, Greed: 100, PreferredPlanetType: -1, ConstructorUnitTypeId: 'constructor', ResearchUnitTypeId: 'science_ship', ColonyUnitTypeId: 'colony_ship', MineBuildingTypeId: 'mine', FortressTypeId: 'bulwark', UnitHealthMultiplier: 1000, StartingTechs: ['zero_g_combat_vessels'] }; },
+      invader: () => { let id; do id = 9007 + Math.floor(Math.random() * 993); while (used.includes(id)); return { Key, FactionId: id, FactionName: name, Description: '', Color: 'wine', ShipSet: 'Shipset_4', Aggressiveness: 1000, Curiosity: 100, Greed: 100, PreferredPlanetType: -1, ConstructorUnitTypeId: 'constructor', ResearchUnitTypeId: 'science_ship', ColonyUnitTypeId: 'colony_ship', MineBuildingTypeId: 'mine', FortressTypeId: 'bulwark', UnitHealthMultiplier: 1000, StartingTechs: ['zero_g_combat_vessels'] }; },
       interface: () => ({ name, accent: '', menuText: '', first: '', hide: [], badge: '', badgeCorner: 2, panel: '', panelCorner: 6 }),
     }[kind]();
     return { uid: C.uid(), kind, data };
@@ -335,7 +345,7 @@ const Parts = (() => {
     ruler: ['Key', 'Name', 'Effects', 'Ai', 'Blurb'], governor: ['Key', 'Name', 'Polarity', ...Object.keys(GOVERNOR)],
     building: ['Key', 'BuildingIndex', 'Name', 'Description', 'StartUnlocked', 'FactionId', 'EffectType', 'MaxPerPlanet', 'BuildTicks', ...Object.keys(TIER_LISTS)],
     tech: ['Key', 'TechName', 'Description', 'Category', 'Branch', 'Tier', 'Weight', 'ResearchCost', 'Prerequisites', 'ModifierTypes', 'ModifierValues', 'IsShipComponent', 'WeaponCategory', 'ComponentSize', 'WeaponRange', 'EntityModifiers', 'FxLike', 'UnlocksPlanetBuildings', 'UnlocksRareResources', 'UnlocksMegastructureTypes', 'GrantsTerraform', 'GrantsFederation', 'IsRepeatable', 'MaxRepeats', 'IsExclusive', 'IconPath', 'UnlocksUnitTypes', 'UnlocksBuildingTypes', 'UnlocksModules', ...Object.keys(TECH_MORE)],
-    crisis: ['Key', 'Name', 'Behavior', 'ActorFaction', 'Story', 'WarningMonths', 'Variants', ...Object.keys(LIMITS)],
+    crisis: ['Key', 'Name', 'Behavior', 'ActorFaction', 'Story', 'WarningMonths', 'Variants', ...Object.keys(LIMITS), ...Object.keys(CRISIS_MORE)],
     invader: ['Key', 'FactionId', 'FactionName', 'Description', 'Color', 'ShipSet', 'Aggressiveness', 'Curiosity', 'Greed', 'UnitHealthMultiplier', 'StartingTechs'],
   };
   // Lines the game needs, that a modder should leave alone. They only show under Extra fields.
@@ -426,17 +436,18 @@ const Parts = (() => {
           if (d.WarningMonths !== (b.late ? 60 : 36)) err(`The warning must be ${b.late ? 60 : 36} months for this kind of crisis.`);
           if (b.invader && !d.ActorFaction) err('An invasion needs an invader.'); if (!b.invader && d.ActorFaction) warn('This kind of crisis has no invader.');
           if (!d.Story && !b.borrow) err('This crisis needs a story of its own. Use the button “Write its story”.'); if (!d.Story && b.borrow) warn('The story window still shows the crisis of the game. Write its own story to change that.'); }
-        if (d.ActorFaction && !has(INVADERS, d.ActorFaction)) own('invader', d.ActorFaction, 'Invader');
+        if (d.ActorFaction && !has(INVADERS, d.ActorFaction) && d.ActorFaction !== 'rogue_foundries') own('invader', d.ActorFaction, 'Invader');
         if (d.Story) { const e = p.events.find(e => e.data.id === d.Story); if (!e) err(`Its story ${d.Story} is not in this mod.`); else { if (e.data.entry?.scope !== 'manual') err('Its story must be an event that a galactic crisis starts. Change that in the start rules of the event.'); if (!JSON.stringify(e.data).includes(`"scenario":${JSON.stringify(d.Key)}`)) warn('No answer in its story helps against this crisis.'); } }
+        for (const [k, [l, , t]] of Object.entries(CRISIS_MORE)) if (has(d, k)) { if (t === 'num') range(k, 'Months of warning when an event starts it', 12, 600); else if (typeof d[k] !== (t === 'on' ? 'boolean' : 'string')) err(`${l}: the line "${k}" must be ${t === 'on' ? 'true or false' : 'a text'}.`); }
         for (const [k, [a, z, l]] of Object.entries(LIMITS)) range(k, l, a, z); const v = d.Variants || []; if (!v.length || v.length > 32 || v.some(s => !String(s).trim())) err('Write 1 to 32 first sentences, without empty lines.');
       }
-      if (x.kind === 'invader') { if (!int(d.FactionId) || d.FactionId < 9006 || d.FactionId > 9999) err('The number of an invader goes from 9006 to 9999.'); if (list(p).some(y => y !== x && y.data.FactionId === d.FactionId)) err('Two empires have the same number.'); if (!COLORS.includes(d.Color)) err('Color: choose one from the list.'); one('ShipSet', 'Ship models', SHIPSETS); for (const k of ['Aggressiveness', 'Curiosity', 'Greed']) range(k, k, 0, 1000); range('UnitHealthMultiplier', 'Ship health (in the file)', 1, 10000); techs('StartingTechs', 'First technologies'); }
+      if (x.kind === 'invader') { if (!int(d.FactionId) || d.FactionId < 9007 || d.FactionId > 9999) err('The number of an invader goes from 9007 to 9999. The game itself uses the ones below.'); if (list(p).some(y => y !== x && y.data.FactionId === d.FactionId)) err('Two empires have the same number.'); if (!COLORS.includes(d.Color)) err('Color: choose one from the list.'); one('ShipSet', 'Ship models', SHIPSETS); for (const k of ['Aggressiveness', 'Curiosity', 'Greed']) range(k, k, 0, 1000); range('UnitHealthMultiplier', 'Ship health (in the file)', 1, 10000); techs('StartingTechs', 'First technologies'); }
     }
     // The crises that events name.
     p.events.forEach(e => { const seen = new Set(); JSON.stringify(e.data, (k, v) => { if (k === 'scenario' && typeof v === 'string' && v && !seen.has(v) && !find(p, 'crisis', v)) { seen.add(v); out.push({ lvl: 'warn', msg: `The crisis "${v}" is not in this mod.`, uid: e.uid, entry: true }); } return v; }); });
     return out;
   }
   const search = (p, q) => list(p).filter(x => (title(x) + ' ' + KINDS[x.kind].label + ' ' + JSON.stringify(x.data)).toLowerCase().includes(q.toLowerCase()));
-  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, nameUp, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
+  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, nameUp, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
     list, of, title, find, make, story, rekey, governmentFits, picKey, interfaceFiles, fileData, pathOf, files, kindOf, adoptPictures, codes, codeText, validate, search, techState, STYLES, STYLE_COLORS, rolesOf, FONTS, FONTS2, LOOKS, MAP_ICONS, MENU_BUTTONS, panelFile, corners, roundable, eachEl, picFile, idName };
 })();
