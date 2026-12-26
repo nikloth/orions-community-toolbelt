@@ -117,6 +117,15 @@ const Parts = (() => {
     }[kind]();
     return { uid: C.uid(), kind, data };
   }
+  /* An event of its own that lets a player wake the crisis, to edit further. */
+  function starter(p, x) {
+    const scenario = x.data.Key, id = C.unique(`${C.slug(p.prefix, 'mod')}_starts_${C.slug(x.data.Name || 'crisis', 'crisis')}`.slice(0, 90), p.events.map(e => e.data.id));
+    return { schema_version: 1, id, start: 'found', entry: { scope: 'faction', chance: 20, players_only: true, trigger: { type: 'crisis_eligible', scenario } }, steps: {
+      found: { kind: 'choice', title: 'Something Better Left Alone', text: 'A survey team has found something old. It is still switched on.', fallback: 'leave', choices: [
+        { id: 'touch', text: 'Press the button', preview: 'Gain 300 Science. Something may wake up.', ai_weight: 1, effects: [{ type: 'add_resource', resource: 'Science', amount: 300 }, { type: 'crisis_request', scenario }] },
+        { id: 'leave', text: 'Leave it alone', preview: 'Nothing happens.', ai_weight: 3 }] } } };
+  }
+  const startsCrisis = (e, key) => !!key && JSON.stringify(e.data.steps || {}).includes(`"type":"crisis_request","scenario":${JSON.stringify(key)}`);
   /* The story window of a crisis: an ordinary event that the crisis starts. */
   function story(p, x) {
     const b = BEHAVIORS[x.data.Behavior] || {}, scenario = x.data.Key, title = x.data.Name;
@@ -448,6 +457,6 @@ const Parts = (() => {
     return out;
   }
   const search = (p, q) => list(p).filter(x => (title(x) + ' ' + KINDS[x.kind].label + ' ' + JSON.stringify(x.data)).toLowerCase().includes(q.toLowerCase()));
-  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, nameUp, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
+  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, nameUp, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, starter, startsCrisis, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
     list, of, title, find, make, story, rekey, governmentFits, picKey, interfaceFiles, fileData, pathOf, files, kindOf, adoptPictures, codes, codeText, validate, search, techState, STYLES, STYLE_COLORS, rolesOf, FONTS, FONTS2, LOOKS, MAP_ICONS, MENU_BUTTONS, panelFile, corners, roundable, eachEl, picFile, idName };
 })();

@@ -28,7 +28,7 @@ To work offline, download `index.html` and open it with a double-click. There is
 
 - **Skeletons:** start a new event empty, or with the steps in place, such as two paths, a risk or a science ship, and write the texts yourself.
 - **New game versions:** when ORION is updated, one button in **Mod details** marks your mod as working with the new version, checks your events and makes a backup first.
-- **Examples:** eighteen finished mini-mods to open, play and take apart, sorted into events, empires, technologies, crises and the interface.
+- **Examples:** nineteen finished mini-mods to open, play and take apart, sorted into events, empires, technologies, crises and the interface.
 - **Templates:** every new event, empire, trait, building, technology, crisis, invader and interface can start from a template, or from nothing.
 - **Change what the game has:** open a file of the game's own empires, technologies, crises, invaders or planet buildings and edit it in the same forms. Your mod gets a changed copy.
 - **Tree:** every step and every answer is a box. Click one to edit it, press **+** to grow a branch. Chapters of a longer story are numbered in the event list. **Whole chain** shows them side by side, with dashed lines from an answer to the later event it unlocks, and **All events** shows the whole mod.

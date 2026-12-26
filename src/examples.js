@@ -299,5 +299,16 @@ const Examples = (() => {
         const data = Parts.story(p, x); data.steps.response.text = '{crisis_status}\n\nPeople in the quiet systems stop talking, then stop working, then forget to eat. Research and engineering must both be complete to wake them.'; x.data.Story = data.id; p.events.push({ uid: Core.uid(), data });
       },
     },
+    {
+      key: 'gate', kind: 'Crises', name: 'A crisis that a choice wakes', about: 'An old gate near the center of the galaxy. One empire can open it, and everyone has to live with what comes out.',
+      shows: 'An event that starts a crisis, how much warning it gives, and what every empire is told.', events: [],
+      build(p) {
+        const x = Parts.make(p, 'crisis', 'The Unlocked Gate'); Object.assign(x.data, { Behavior: 'DimensionalFracture', ActorFaction: 'the_visitors', WarningMonths: 60, SiteCount: 2, Variants: ['The gate is open. Nobody remembers who had the key.'],
+          OncePerGalaxy: true, StoryAnyTime: true, AtCore: true, StoryWarningMonths: 24, StoryText: 'Someone has opened the old gate at the center of the galaxy. It will take them two years to walk through.', LandingText: 'They are here, and they brought luggage.' }); p.parts = [x];
+        const data = Parts.story(p, x); data.steps.response.text = '{crisis_status}\n\nMore of them arrive through the gate every six months. Destroy the fortresses around it, and it closes.'; x.data.Story = data.id; p.events.push({ uid: Core.uid(), data });
+        const e = Parts.starter(p, x), s = e.steps.found; s.title = 'A Gate With a Keyhole'; s.text = 'Our explorers have found a gate, older than any empire. The key hangs on a hook next to it. The sign on the hook says “no”.'; s.choices[0].text = 'Turn the key'; s.choices[1].text = 'Respect the sign'; e.entry.trigger = { type: 'all', children: [{ type: 'tick_at_least', tick: 7200 }, e.entry.trigger] };
+        p.events.push({ uid: Core.uid(), data: e });
+      },
+    },
   ];
 })();

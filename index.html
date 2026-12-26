@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Orion's Community Toolbelt</title>
-<meta name="app-version" content="298dc1049f75">
+<meta name="app-version" content="dd8fd63be8eb">
 <meta name="description" content="Unofficial mod editor for the grand strategy game ORION.">
 <style>
 :root{--bg:#14171b;--panel:#1b1f24;--raise:#262b32;--field:#111417;--line:#343b44;--line2:#4d5763;--text:#e9edf1;--muted:#a6b0bb;--on:#223b55;--main:#2c6cb0;
@@ -1633,6 +1633,15 @@ const Parts = (() => {
     }[kind]();
     return { uid: C.uid(), kind, data };
   }
+  /* An event of its own that lets a player wake the crisis, to edit further. */
+  function starter(p, x) {
+    const scenario = x.data.Key, id = C.unique(`${C.slug(p.prefix, 'mod')}_starts_${C.slug(x.data.Name || 'crisis', 'crisis')}`.slice(0, 90), p.events.map(e => e.data.id));
+    return { schema_version: 1, id, start: 'found', entry: { scope: 'faction', chance: 20, players_only: true, trigger: { type: 'crisis_eligible', scenario } }, steps: {
+      found: { kind: 'choice', title: 'Something Better Left Alone', text: 'A survey team has found something old. It is still switched on.', fallback: 'leave', choices: [
+        { id: 'touch', text: 'Press the button', preview: 'Gain 300 Science. Something may wake up.', ai_weight: 1, effects: [{ type: 'add_resource', resource: 'Science', amount: 300 }, { type: 'crisis_request', scenario }] },
+        { id: 'leave', text: 'Leave it alone', preview: 'Nothing happens.', ai_weight: 3 }] } } };
+  }
+  const startsCrisis = (e, key) => !!key && JSON.stringify(e.data.steps || {}).includes(`"type":"crisis_request","scenario":${JSON.stringify(key)}`);
   /* The story window of a crisis: an ordinary event that the crisis starts. */
   function story(p, x) {
     const b = BEHAVIORS[x.data.Behavior] || {}, scenario = x.data.Key, title = x.data.Name;
@@ -1964,7 +1973,7 @@ const Parts = (() => {
     return out;
   }
   const search = (p, q) => list(p).filter(x => (title(x) + ' ' + KINDS[x.kind].label + ' ' + JSON.stringify(x.data)).toLowerCase().includes(q.toLowerCase()));
-  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, nameUp, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
+  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, nameUp, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, starter, startsCrisis, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
     list, of, title, find, make, story, rekey, governmentFits, picKey, interfaceFiles, fileData, pathOf, files, kindOf, adoptPictures, codes, codeText, validate, search, techState, STYLES, STYLE_COLORS, rolesOf, FONTS, FONTS2, LOOKS, MAP_ICONS, MENU_BUTTONS, panelFile, corners, roundable, eachEl, picFile, idName };
 })();
 </script>
@@ -2268,6 +2277,17 @@ const Examples = (() => {
       build(p) {
         const x = Parts.make(p, 'crisis', 'The Long Quiet'); Object.assign(x.data, { Variants: ['One by one, the radio stations on the rim stop answering.', 'A whole system has gone silent, and nobody there seems to mind.'], SiteCount: 3, HoldMonths: 9 }); p.parts = [x];
         const data = Parts.story(p, x); data.steps.response.text = '{crisis_status}\n\nPeople in the quiet systems stop talking, then stop working, then forget to eat. Research and engineering must both be complete to wake them.'; x.data.Story = data.id; p.events.push({ uid: Core.uid(), data });
+      },
+    },
+    {
+      key: 'gate', kind: 'Crises', name: 'A crisis that a choice wakes', about: 'An old gate near the center of the galaxy. One empire can open it, and everyone has to live with what comes out.',
+      shows: 'An event that starts a crisis, how much warning it gives, and what every empire is told.', events: [],
+      build(p) {
+        const x = Parts.make(p, 'crisis', 'The Unlocked Gate'); Object.assign(x.data, { Behavior: 'DimensionalFracture', ActorFaction: 'the_visitors', WarningMonths: 60, SiteCount: 2, Variants: ['The gate is open. Nobody remembers who had the key.'],
+          OncePerGalaxy: true, StoryAnyTime: true, AtCore: true, StoryWarningMonths: 24, StoryText: 'Someone has opened the old gate at the center of the galaxy. It will take them two years to walk through.', LandingText: 'They are here, and they brought luggage.' }); p.parts = [x];
+        const data = Parts.story(p, x); data.steps.response.text = '{crisis_status}\n\nMore of them arrive through the gate every six months. Destroy the fortresses around it, and it closes.'; x.data.Story = data.id; p.events.push({ uid: Core.uid(), data });
+        const e = Parts.starter(p, x), s = e.steps.found; s.title = 'A Gate With a Keyhole'; s.text = 'Our explorers have found a gate, older than any empire. The key hangs on a hook next to it. The sign on the hook says “no”.'; s.choices[0].text = 'Turn the key'; s.choices[1].text = 'Respect the sign'; e.entry.trigger = { type: 'all', children: [{ type: 'tick_at_least', tick: 7200 }, e.entry.trigger] };
+        p.events.push({ uid: Core.uid(), data: e });
       },
     },
   ];
@@ -3144,7 +3164,7 @@ const Blueprints = (() => {
   }
   /* Opens a file of the game itself. The mod gets a changed copy at the same path, and the game then reads that one. */
   function fromGame() {
-    const d = dialog('Change something the game has', h('div', null, h('p', null, 'Choose the file in your game folder. In Steam: Manage, Browse local files. Then open Data, Campaign, Definitions.'), h('table.tbl', null, h('tbody', null, [['Empires', 'Factions'], ['Technologies', 'Techs'], ['Crises', 'CrisisScenarios'], ['Invaders', 'Crisis'], ['Planet buildings', 'PlanetBuildings']].map(([a, b]) => h('tr', null, h('td', null, a), h('td', null, h('code', null, b)))))), h('p.hint', null, 'Your copy replaces the whole file, so everything you leave alone stays as it was. The game itself is not changed.')), [h('button', { onclick: () => d.close() }, 'Cancel'), h('button.primary', { onclick: () => { d.close(); pickFiles(); } }, 'Choose file…')]);
+    const d = dialog('Change something the game has', h('div', null, h('p', null, 'Choose the file in your game folder. In Steam: Manage, Browse local files. Then open Data, Campaign, Definitions.'), h('table.tbl', null, h('tbody', null, [['Empires', 'Factions'], ['Technologies', 'Techs'], ['Crises', 'CrisisScenarios', '1 The Converted, 2 AI Uprising, 5 The Devourer Migration, 16 The Visitors'], ['Invaders', 'Crisis'], ['Planet buildings', 'PlanetBuildings']].map(([a, b, c]) => h('tr', null, h('td', null, a), h('td', null, h('code', null, b), c ? h('p.hint', { style: 'margin:2px 0 0' }, c) : null))))), h('p.hint', null, 'Your copy replaces the whole file, so everything you leave alone stays as it was. The game itself is not changed.')), [h('button', { onclick: () => d.close() }, 'Cancel'), h('button.primary', { onclick: () => { d.close(); pickFiles(); } }, 'Choose file…')]);
   }
   /* A copy with a key and numbers of its own. The copy of a crisis gets its own story. */
   function copyPart(x) {
@@ -3506,6 +3526,7 @@ const Blueprints = (() => {
     crisis(d) {
       const b = Parts.BEHAVIORS[d.Behavior] || {}, st = P.events.find(e => e.data.id === d.Story), stories = P.events.filter(e => e.data.entry?.scope === 'manual');
       const write = () => { const data = Parts.story(P, { data: d }), uid = C.uid(); edit(() => { P.events.push({ uid, data, auto: false }); d.Story = data.id; }); toast('The story is in the list, as an event. Open it to write your texts.', false, true); };
+      const starters = P.events.filter(e => Parts.startsCrisis(e, d.Key)), begin = () => { edit(() => { P.events.push({ uid: C.uid(), data: Parts.starter(P, { data: d }), auto: false }); }); toast('The event is in the list. Open it to write your texts.', false, true); };
       return [lab('Name', txt(d, 'Name', 'p.name')), lab('Type of crisis', pick(d.Behavior, Object.entries(Parts.BEHAVIORS).map(([k, v]) => [k, `${v.name} (${v.late ? 'late game' : 'mid-game'}${v.invader ? ', invasion' : ''})`]), v => edit(() => { d.Behavior = v; const n = Parts.BEHAVIORS[v]; d.WarningMonths = n.late ? 60 : 36; if (!n.invader) delete d.ActorFaction; else if (!d.ActorFaction) d.ActorFaction = Parts.of(P, 'invader')[0]?.data.Key || (n.late ? 'the_devourers' : v === 'RogueFoundries' ? 'ai_uprising' : 'the_converted'); }), 'p.beh', 'Type of crisis'), h('p.hint', null, b.about)),
         b.invader || d.ActorFaction ? lab('Invader', pick(d.ActorFaction || '', [...Parts.of(P, 'invader').filter(i => i.data.Key).map(i => [i.data.Key, Parts.title(i) + ' (yours)']), ...opts(Parts.INVADERS)], v => edit(() => { d.ActorFaction = v; }), 'p.inv', 'Invader'), h('p.hint', null, 'Add an Invader to your mod to use your own.')) : null,
         h('h2.sec', null, 'Story'), st ? h('div.linkrow', null, h('button.t', { 'data-k': 'p.openstory', onclick: () => { sel = { ...sel, view: 'event' }; select(st.uid, st.data.start); } }, 'Open the story: ' + C.evTitle(st.data))) : h('div', null, h('p.hint', { style: 'margin:0 0 8px' }, `The window where players read about the crisis and help against it.${b.borrow ? ' Without it, the game shows the story of its own crisis.' : ' This kind of crisis needs one.'}`), h('button.primary', { 'data-k': 'p.write', onclick: write }, 'Write its story')),
@@ -3514,7 +3535,9 @@ const Blueprints = (() => {
         h('h2.sec', null, 'Numbers'), Object.entries(Parts.LIMITS).filter(([k]) => k !== 'WaveInterval' || !b.invader).map(([k, [a, z, l]]) => h('div.line', null, h('span.grow', null, l), numIn(d, k, 'p.' + k, l, { min: a }), h('span.hint', { style: 'width:80px;margin:0' }, `${a} to ${z}`))),
         h('p.hint', { style: 'margin-bottom:10px' }, `Players get ${b.late ? 'five' : 'three'} years of warning. The game sets that for this kind of crisis.`),
         crisisMore(d, ['ExactSites', 'OncePerGalaxy']),
-        more('When an event starts this crisis', ['StoryAnyTime', 'AtCore', 'StoryWarningMonths', 'StoryText', 'LandingText'].some(k => has(d, k)), h('p.hint', { style: 'margin:0 0 8px' }, 'An event can start it with the effect “Start a galactic crisis”. All of this is optional.'), crisisMore(d, ['StoryAnyTime', 'AtCore', 'StoryWarningMonths', 'StoryText', 'LandingText']))];
+        more('When an event starts this crisis', starters.length || ['StoryAnyTime', 'AtCore', 'StoryWarningMonths', 'StoryText', 'LandingText'].some(k => has(d, k)), h('p.hint', { style: 'margin:0 0 8px' }, 'An event can start it with the effect “Start a galactic crisis”. All of this is optional.'),
+          starters.map(e => h('div.linkrow', null, h('button.t', { onclick: () => { sel = { ...sel, view: 'event' }; select(e.uid, e.data.start); } }, 'Started by: ' + C.evTitle(e.data)))),
+          d.Key ? h('button', { 'data-k': 'p.starter', style: 'margin:0 0 10px', onclick: begin }, starters.length ? 'Make another event that starts it' : 'Make an event that starts it') : null, crisisMore(d, ['StoryAnyTime', 'AtCore', 'StoryWarningMonths', 'StoryText', 'LandingText']))];
     },
     invader: d => [lab('Name', txt(d, 'FactionName', 'p.name')), lab('Description', txt(d, 'Description', 'p.desc', { area: 1, rows: 3 })), h('div.two', null, lab('Faction color', h('div.line', { style: 'margin:0' }, colorDot(d.Color), pick(d.Color, Parts.COLORS.map(c => [c, c]), v => edit(() => { d.Color = v; }), 'p.color', 'Faction color'))), lab('Ship models', pick(d.ShipSet, opts(Parts.SHIPSETS), v => edit(() => { d.ShipSet = v; }), 'p.ships', 'Ship models')), lab('Ship health (%)', numIn(d, 'UnitHealthMultiplier', 'p.hp', 'Ship health', { ten: 1, min: 1 }), h('p.hint', null, '100 is normal, 120 lasts 20% longer.')), lab('Number', numIn(d, 'FactionId', 'p.fid', 'Number', { min: 9007 }), h('p.hint', null, '9007 to 9999.'))),
       h('div.lbl', null, 'Technologies its ships are built with'), techList(d, 'StartingTechs', 'p.st'), h('p.hint', null, 'Choose this invader in a crisis. The game decides how large its fleets are.')],
@@ -3727,7 +3750,7 @@ const Blueprints = (() => {
       governor: ['Works while this person governs a sector.', [['Choose what it changes', (d, w) => is(...Object.keys(Parts.GOVERNOR))(d, w), 'p.gv0'], ['Choose the trait type', is('Polarity'), 'p.pol']]],
       building: ['Something new to build on a planet.', [['Say what it makes', filled('Description'), 'p.desc'], ['Choose what it makes', is('EffectType'), 'p.makes'], ['Set the amount and the price of each level', is('TierJobs', 'TierEffectValues', 'TierCostMinerals', 'TierCostEnergy', 'TierCostAlloy', 'TierUpkeepMinerals', 'TierUpkeepEnergy'), 'p.TierEffectValues0'], ['Decide who can build it, and when', is('FactionId', 'StartUnlocked'), 'p.who']]],
       tech: ['Something new to research.', [['Say what it does', filled('Description'), 'p.desc'], ['Choose its field and branch', is('Category', 'Branch'), 'p.cat'], ['Choose its tier and research cost', is('Tier', 'ResearchCost'), 'p.tier'], ['Choose a bonus, a ship part or an unlock', (d, w) => is('ModifierTypes', 'ModifierValues', 'IsShipComponent', 'UnlocksPlanetBuildings', 'UnlocksRareResources', 'UnlocksMegastructureTypes')(d, w), 'p.bo0'], ['Add a picture for the card', pic('icon'), 'pic.icon']]],
-      crisis: ['A threat that every empire has to answer.', [['Choose the type of crisis', is('Behavior'), 'p.beh'], ['Write an opening line for the report', d => !!d.Variants?.[0]?.trim(), 'p.v0'], ['Write its story', d => !!d.Story, 'p.write'], ['Set the numbers that make it hard or easy', is('BaseWork', 'SiteCount', 'HoldMonths', 'SpreadInterval', 'WaveInterval'), 'p.BaseWork']]],
+      crisis: ['A threat that every empire has to answer.', [['Choose the type of crisis', is('Behavior'), 'p.beh'], ['Write an opening line for the report', d => !!d.Variants?.[0]?.trim(), 'p.v0'], ['Write its story', d => !!d.Story, 'p.write'], ['Set the numbers that make it hard or easy', is('BaseWork', 'SiteCount', 'HoldMonths', 'SpreadInterval', 'WaveInterval'), 'p.BaseWork'], ['Let an event of yours start it', d => P.events.some(e => Parts.startsCrisis(e, d.Key)), () => { const b = document.querySelector('#view [data-k="p.starter"]'); if (b) b.closest('details').open = true; point('#view [data-k="p.starter"]'); }]]],
       invader: ['The enemy of a crisis.', [['Say who they are', filled('Description'), 'p.desc'], ['Choose their faction color and ships', is('Color', 'ShipSet'), 'p.color'], ['Use it in a crisis', d => Parts.of(P, 'crisis').some(c => c.data.ActorFaction === d.Key), () => { const c = Parts.of(P, 'crisis').find(x => x.data.ActorFaction) || Parts.of(P, 'crisis')[0]; if (c) selectPart(c.uid); point(c ? ':is(#view,#panel) [data-k="p.inv"], :is(#view,#panel) [data-k="p.beh"]' : '#side [data-k="newpart"]'); }]]],
       interface: ['How the game looks. It never changes how it plays.', [['Choose a look or a color', is('accent', 'menuText', 'styles', 'whole'), 'p.look.warm'], ['Restyle every window', d => !!d.whole, 'p.whole'], ['Change the main menu', o => (d => !!(d.first || d.order || d.hide?.length || d.fx || d.bare || d.nofade || d.logo || d.texts || d.win?.MainMenu))(byHand(o)), 'p.ord.down.button_continue'], ['Design a button', d => (s => BUTTON_KINDS.some(k => s?.[k]))(byHand(d).styles), 'p.btn.primary'], ['Look at the galaxy and a system', () => !!tour().maps, () => { if (!lookOn) { lookOn = true; render(); } point('#view [data-k="look.sys"]'); }], ['Decide where the bars are', d => !!d.bars, 'p.bar.side.right'], ['Choose where the alerts show up', d => !!(d.alerts || noName(d)), 'p.alerts.at'], ['Change something in a window', d => Object.entries(byHand(d).win || {}).some(([w, m]) => w !== 'MainMenu' && Object.keys(m).some(n => n !== 'hud_system_banner')), 'p.winfind'], ['Add a text or a panel of your own', d => !!(d.badge || d.panel || d.panels?.length), 'p.panel.map']]],
     };
@@ -5070,6 +5093,7 @@ const Blueprints = (() => {
     'Add a picture for the card': 'Without one, the card shows a plain picture.',
     'Choose the type of crisis': 'It decides how the crisis works: an invasion, something that spreads, or an ultimatum.',
     'Write an opening line for the report': 'The first sentence players read when the crisis is announced.',
+    'Let an event of yours start it': 'Without one, the game draws your crisis by itself. With one, a choice of the player can wake it.',
     'Write its story': 'An event of its own, where players find out more and help against it.',
     'Set the numbers that make it hard or easy': 'The normal numbers work. Change one at a time and try it.',
     'Choose their faction color and ships': 'Something that stands out from the empires on the map.',

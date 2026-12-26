@@ -1472,6 +1472,7 @@
     'Add a picture for the card': 'Without one, the card shows a plain picture.',
     'Choose the type of crisis': 'It decides how the crisis works: an invasion, something that spreads, or an ultimatum.',
     'Write an opening line for the report': 'The first sentence players read when the crisis is announced.',
+    'Let an event of yours start it': 'Without one, the game draws your crisis by itself. With one, a choice of the player can wake it.',
     'Write its story': 'An event of its own, where players find out more and help against it.',
     'Set the numbers that make it hard or easy': 'The normal numbers work. Change one at a time and try it.',
     'Choose their faction color and ships': 'Something that stands out from the empires on the map.',
