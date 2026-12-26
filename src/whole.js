@@ -163,6 +163,8 @@ const Whole = (() => {
     // The text at the upper left of the map: where you are is white and a bit larger, the kind of view before it stays quiet.
     // These pages also open in a window of their own, which then gives them the space that Commerce has around them.
     if (o.space) { const around = { Background: c.back, PadTop: 10, PadRight: 10, PadBottom: 10, PadLeft: 10 }; own('CommercePolicyWindow', 'policy_body', around); own('CommerceRoutesWindow', 'commerce_routes_body', around); }
+    // The line below the last card went past the round corners of the box that says what needs you.
+    own('StoryTrayCard', 'tray_card', { Line: 0 });
     own('NavigationBar', 'hud_map_view', { TextColor: c.quiet }); own('NavigationBar', 'hud_map_layers', { TextColor: c.white, FontSize: 2.4286 });
     // These are gray to draw lines between their boxes. With space between the boxes that would be a gray strip.
     own('ResearchCard', 'card_art', { Background: '#00000000' }); // its square corners would cover the round ones of the row

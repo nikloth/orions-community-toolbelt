@@ -281,6 +281,13 @@ const Parts = (() => {
     if (d.alerts) { const o = alertsOf(d); set('TransmissionHud', 'notification_strip', { ...(o.at === 'game' ? {} : pin(alertsBox(d))), ...(o.w === 480 ? {} : { WidthValue: o.w }), ...(o.bg ? elementLines({ Background: o.bg }, cut) : {}) }); const up = nameUp(d); if (up) set('SpeedControls', 'hud_system_banner', { OffsetY: up }); }
     if (Whole.barsOf(d).side === 'right' && !p.pics?.[picKey(me, 'art-UI/Art/Outliner/chevron-right.png')]) { const path = `UI/Art/${pre}/arrow_left.png`; set('OutlinerToggle', 'panel_toggle_icon', { ImagePath: path }); out.push([path, bytes(Whole.ARROW)]); }
     for (const [w, els] of Object.entries(d.win || {})) for (const [n, m] of Object.entries(els)) if (m.Remove) (all[w] = all[w] || {})[n] = { Remove: true }; else set(w, n, elementLines(m, cut));
+    // Seen in ORION: when round corners fill the whole height of a low button, a line goes through its middle. So a low part gets smaller ones, that leave 2 pixels.
+    const SIDES = ['RadiusTL', 'RadiusTR', 'RadiusBR', 'RadiusBL'], low = (w, o, room) => {
+      const m = (o.n && all[w]?.[o.n]) || {}; if (m.Remove) return; const [kind, size] = o.h || [0, 0], [top, , end] = o.p || [0, 0, 0], k = m.HeightKind ?? kind, high = k === 3 ? m.HeightValue ?? size : k === 1 ? room : 0;
+      const look = SIDES.map(s => m[s] ?? roles[o.role]?.[s] ?? 0), max = Math.floor(high / 2) - 1; if (o.n && o.t !== 1 && high >= 6 && Math.max(look[0] + look[3], look[1] + look[2]) > high - 2) set(w, o.n, { CornerStyle: m.CornerStyle ?? roles[o.role]?.CornerStyle ?? 0, ...Object.fromEntries(SIDES.map((s, i) => [s, Math.min(look[i], max)])) });
+      (o.c || []).forEach(c => low(w, c, high ? high - (m.PadTop ?? top) - (m.PadBottom ?? end) : 0));
+    };
+    if (!cut) for (const [w, root] of Object.entries({ ...sketchBook.all, ...p.wins })) low(w, root, 0);
     (d.hide || []).forEach(n => { (all.MainMenu = all.MainMenu || {})[n] = { Remove: true }; });
     // The order: each one goes after the one above it, from the top down.
     const seen = l => l.filter(k => !(d.hide || []).includes(k) && !all.MainMenu?.[k]?.Remove), order = seen(menuOrder(d));
