@@ -224,9 +224,22 @@ const Parts = (() => {
   // A wave: each light runs a little faster than the one above it, so they spread. BorderTraceOffset does not move the light along the border (seen in ORION 0.3.2).
   const fxSpeed = (d, n) => { const l = menuOrder(d).filter(b => fxButtons(d.fx || {}, 'trace').includes(b) && !d.hide?.includes(b)); return Math.round(1000 * (1 + (d.fx?.wave ? 0.04 * Math.max(0, l.indexOf(n)) : 0)) / fxNum(d.fx || {}).lap) / 1000; };
   /* What lights up when a player points at a button: a soft light or a thin line. ORION can only light up the whole box, so a picture lies on top: see-through where the light shows, and the color of the menu everywhere else. That needs a menu you cannot see through (tried in ORION 0.3.5). */
-  const OVER = { soft: 'A soft light', line: 'A thin line under the text' };
+  const OVER = { soft: 'A soft light', line: 'A thin line under the text', glass: 'A line and a soft light, dark menu', shade: 'A line and a soft light, see-through menu' };
+  const OVER_LIGHT = { soft: '6B', line: 'CC', glass: 'B3', shade: 'B3' }; // how strong the light has to be to show
   const MENU_SAYS = { button_continue: 'CONTINUE', button_new_game: 'NEW CAMPAIGN', button_load: 'LOAD CAMPAIGN', button_multiplayer: 'MULTIPLAYER', button_mods: 'MODS', button_settings: 'SETTINGS', button_game_guide: 'GAME GUIDE', button_about: 'ABOUT ORION', button_quit: 'QUIT TO DESKTOP' };
-  const softBack = d => { const own = d.fx?.softBack, rail = d.styles?.rail?.Background || ''; return (/^#[0-9a-f]{6}/i.test(own || '') ? own : /^#[0-9a-f]{6}$/i.test(rail) || (/^#[0-9a-f]{8}$/i.test(rail) && parseInt(rail.slice(7), 16) > 127) ? rail : '#07080A').slice(0, 7); };
+  // Black is the only color that ORION is sure to show the same in a picture and in a style.
+  const softBack = d => { const own = d.fx?.softBack; return !seeOver(d) && /^#[0-9a-f]{6}/i.test(own || '') ? own.slice(0, 7) : '#000000'; };
+  /* The two with a line and a soft light together. The menu lets a little of the space through, so it would also let through the edges of the lit box. The picture gets darker there, and nobody sees them. Tried in ORION 0.3.5. */
+  const seeOver = d => ['glass', 'shade'].includes(d.fx?.over) && d.fx.over;
+  const SHADE = 18; // how far the shade of the see-through menu goes on above the first and below the last button
+  const seeSize = d => { const m = d.win?.MainMenu || {}, rail = Math.round(m.main_menu_navigation?.WidthValue || 367.8), gap = m.main_menu_navigation?.ChildGap ?? d.fx?.gap ?? 6, high = n => Math.round((m[n]?.HeightValue || d.fx?.height || 60) + gap); // the room between the buttons goes into them, so there are no stripes
+    const text = Math.max(23, ...['menu', 'menusel', 'menuquit'].map(k => d.styles?.[k]?.FontSize || 0), ...MENU_BUTTONS.map(n => (m[n]?.FontSize || 0) * 7)); return { rail, high, wide: d.fx?.over === 'glass' ? rail : Math.min(rail - 60, Math.round(18 + 196 * text / 23)) }; };
+  const seePic = (shade, { rail, wide }, high, above, below) => {
+    const ease = u => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); }, W = rail * 2, H = (above + high + below) * 2, raw = new Uint8Array(H * (W * 4 + 1)), low = Math.round(high / 2) + 17;
+    const col = Array.from({ length: W }, (_, i) => { const x = (i + .5) / 2; return shade ? [x > wide ? ease((rail - 2 - x) / (rail - 2 - wide)) : 1, ease((wide - 12 - x) / 130), ease((x - 16) / 4) * ease((wide - 9 - x) / 115)] : [1, ease((wide - 23 - x) / 250), ease((x - 16) / 4) * ease((215 - x) / 120)]; });
+    for (let y = 0; y < H; y++) { const at = (y + .5) / 2 - above, f = at < 0 ? ease(1 + at / above) : at > high ? ease(1 - (at - high) / below) : 1, mid = ease((high / 2 - Math.abs(at - high / 2)) / (high * .41)), on = at >= low && at < low + 2; for (let x = 0; x < W; x++) { const [side, near, line] = col[x]; raw[y * (W * 4 + 1) + 4 + x * 4] = Math.round(255 * f * side * (.97 - .19 * near * mid) * (1 - (on ? line : 0))); } }
+    return C.png(W, H, raw);
+  };
   const softSize = d => { const m = d.win?.MainMenu || {}, rail = m.main_menu_navigation?.WidthValue || 367.8; return n => [Math.round(rail * .95), Math.round(m[n]?.HeightValue || d.fx?.height || 60)]; };
   /* The picture: 2 pixels larger than the button on every side, drawn at twice the size. */
   // ORION shows the colors of a picture darker than the same ones in a style: #0A0F16 became #010101. This is what a picture needs to look the same.
@@ -281,7 +294,10 @@ const Parts = (() => {
     if (d.menuText) put('MenuItem', { Text: d.menuText });
     if (d.badge) put(camel + 'Badge', { Font: 'ChakraPetch-SemiBold', FontSize: 18, Text: d.menuText || d.accent || '#FFFFFF' });
     const soft = has(OVER, d.fx?.over) && d.fx.over; // the picture on top of each button does the rest, so nothing else may shine through it
-    if (soft) { const none = { Background: '#00000000', Border: '#00000000', EdgeBorder: [0, 0, 0, 0] }; put('MenuRail', { Background: softBack(d), Border: '#00000000', EdgeBorder: [0, 0, 0, 0] }); ['MenuItem', 'MenuItemSelected', 'MenuItemDanger', 'MenuItemDangerSelected'].forEach(n => put(n, none)); }
+    const see = seeOver(d), MENU_ROLES = { MenuItem: '#FFFFFF', MenuItemSelected: '#D1EBF2', MenuItemDanger: '#E6473F' };
+    // The words get a style of their own: the one of a button is dark until someone points at it, and would be a dark box behind the word.
+    if (see) Object.entries(MENU_ROLES).forEach(([n, c]) => { const { Font, FontSize, LetterSpacing, Text } = roles[n] || {}; put(camel + n, { Font: Font || 'Inter-SemiBold', FontSize: FontSize || 23, LetterSpacing: LetterSpacing ?? .02, Background: '#00000000', Text: Text || c, Border: '#00000000', EdgeBorder: [0, 0, 0, 0] }); });
+    if (soft) { const none = { Background: see ? '#00000099' : '#00000000', Border: '#00000000', EdgeBorder: [0, 0, 0, 0] }; put('MenuRail', { Background: see ? '#00000000' : softBack(d), Border: '#00000000', EdgeBorder: [0, 0, 0, 0] }); ['MenuItem', 'MenuItemSelected', 'MenuItemDanger', 'MenuItemDangerSelected'].forEach(n => put(n, none)); }
     const val = v => Array.isArray(v) ? `[${v.join(', ')}]` : /^#/.test(v) ? q(v) : v, fonts = [d.font && `  Inter-SemiBold: ${d.font}\n`, d.font2 && `  Inter-Regular: ${d.font2}\n`].filter(Boolean), pal = (d.palette || []).filter(([a, b]) => a && b);
     const style = (d.accent ? `Accent: ${q(d.accent)}\n` : '') + (fonts.length ? 'Fonts:\n' + fonts.join('') : '') + (Object.values(roles).some(v => Object.keys(v).length) ? 'Roles:\n' + Object.entries(roles).filter(([, v]) => Object.keys(v).length).map(([n, v]) => `  ${n}:\n` + Object.entries(v).map(([f, c]) => `    ${f}: ${val(c)}\n`).join('')).join('') : '') + (pal.length ? 'Palette:\n' + pal.map(([a, b]) => `  ${q(a)}: ${q(b)}\n`).join('') : '');
     if (style) out.push([`UI/Styles/${pre}_style.claystyle`, style]);
@@ -295,7 +311,7 @@ const Parts = (() => {
     fxButtons(fx, 'trace').forEach(n => { const [R, G, B] = fxColor(fx.traceColor); set('MainMenu', n, { BorderTraceEnabled: true, BorderTraceWidth: fxn.width, BorderTraceSpeed: fxSpeed(d, n), BorderTraceLength: fxn.length / 100, BorderTraceR: R, BorderTraceG: G, BorderTraceB: B, BorderTraceA: 1 }); });
     fxButtons(fx, 'glow').forEach(n => { const [R, G, B] = fxColor(fx.glowColor); set('MainMenu', n, { GlowSpread: fxn.size, GlowR: R, GlowG: G, GlowB: B, GlowA: fxn.strength / 100 }); });
     if (fx.height) MENU_BUTTONS.forEach(n => set('MainMenu', n, { HeightKind: 3, HeightValue: fx.height })); if (fx.gap != null) set('MainMenu', 'main_menu_navigation', { ChildGap: fx.gap });
-    if (d.bare) MENU_BOXES.forEach(n => set('MainMenu', n, { Remove: true }));
+    if (d.bare || see) MENU_BOXES.forEach(n => set('MainMenu', n, { Remove: true }));
     if (d.nofade || soft) set('MainMenu', 'main_menu_navigation', { GradientMode: 0, GradientA: 0 });
     if (d.logo) { const l = d.logo.at !== 'title', size = { WidthValue: d.logo.size, HeightValue: d.logo.size }; set('MainMenu', 'Image', d.logo.at === 'none' ? { Remove: true } : l ? { ...logoLine(d.logo), ...size } : size); if (l && d.logo.at !== 'none') set('MainMenu', 'main_menu_identity', { WidthKind: 1, HeightKind: 1 }); }
     if (d.badge) set('MainMenu', 'window_main_menu', { Add: [{ Name: pre + '_badge', Type: 1, Text: d.badge, StyleRole: camel + 'Badge', ...place(d.badgeCorner, 40, 60) }] });
@@ -313,7 +329,24 @@ const Parts = (() => {
     };
     if (!cut) for (const [w, root] of Object.entries({ ...sketchBook.all, ...p.wins })) low(w, root, 0);
     (d.hide || []).forEach(n => { (all.MainMenu = all.MainMenu || {})[n] = { Remove: true }; });
-    if (soft) {
+    if (see) {
+      const on = {}, over = { HitTestable: false, Floating: true }, shade = see === 'shade', size = seeSize(d), { rail, wide, high } = size, square = corners(0, false), here = menuOrder(d).filter(n => !(d.hide || []).includes(n) && !all.MainMenu?.[n]?.Remove), btns = here.filter(n => n !== 'main_menu_discord');
+      let down = shade ? SHADE : 0;
+      btns.forEach((n, i) => {
+        const m = all.MainMenu?.[n] || {}, trace = Object.entries(m).filter(([k]) => k.startsWith('BorderTrace')), high1 = high(n), above = shade && !i ? SHADE : 0, below = shade && i === btns.length - 1 ? SHADE : 0, path = `UI/Art/${pre}/${see}_${high1}${above ? '_top' : ''}${below ? '_end' : ''}.png`, copy = (from, keys) => Object.fromEntries(keys.filter(k => from?.[k] != null).map(k => [k, from[k]])); down += high1;
+        on[n] = { Add: [{ Name: `${pre}_${see}_${n}`, Type: 4, ImagePath: path, ...over, FloatAnchor: 0, OffsetX: 0, OffsetY: -above, WidthKind: 3, WidthValue: rail, HeightKind: 3, HeightValue: above + high1 + below },
+          { Name: `${pre}_text_${n}`, Type: 1, Text: MENU_SAYS[n], StyleRole: camel + (n === 'button_continue' ? 'MenuItemSelected' : n === 'button_quit' ? 'MenuItemDanger' : 'MenuItem'), BgA: 0, ...over, FloatAnchor: 3, OffsetX: 18, OffsetY: 0, ...copy(m, ['TextColor', 'FontSize']) }] };
+        if (trace.length) { on[n].Add.push({ Name: `${pre}_light_${n}`, Type: 0, ...over, FloatAnchor: 0, OffsetX: 2, OffsetY: 2, WidthKind: 3, WidthValue: wide - 4, HeightKind: 3, HeightValue: high1 - 4, BgA: 0, ...Object.fromEntries(Object.entries(m).filter(([k]) => /^(Radius|CornerStyle)/.test(k))), ...Object.fromEntries(trace) }); trace.forEach(([k]) => delete m[k]); }
+        if (n === 'button_mods' && !all.MainMenu?.button_mods_key?.Remove) { on.button_mods_key = { Remove: true }; on[n].Add.push({ Name: `${pre}_mods_on`, ActionId: 'button_mods_key', Type: 1, Text: '0 ACTIVE', StyleRole: 'Label', FontSize: 2.5, BgA: 0, ...over, FloatAnchor: 5, OffsetX: -8, ...copy(all.MainMenu?.button_mods_key, ['TextColor', 'FontSize']) }); delete all.MainMenu?.button_mods_key; }
+        set('MainMenu', n, { ...(shade ? { WidthKind: 3, WidthValue: wide } : { WidthKind: 2, WidthValue: 100 }), HeightKind: 3, HeightValue: high1 });
+        if (!out.some(([f]) => f === path)) out.push([path, seePic(shade, size, high1, above, below)]);
+      });
+      // The game centers the buttons, so narrow ones need the free space on their right. That would squeeze the Discord row, so it floats below them.
+      set('MainMenu', 'main_menu_navigation', { ChildGap: 0, PadTop: shade ? SHADE : 0, ...(shade ? { PadRight: rail - wide } : {}) }); const discord = here.includes('main_menu_discord');
+      if (shade) { if (discord) set('MainMenu', 'main_menu_discord', { ...pin([0, 0, down + 8]), WidthKind: 3, WidthValue: Math.round(rail * .95) }); }
+      else { if (discord) on.main_menu_discord = { ...square, WidthKind: 2, WidthValue: 100, Background: '#000000F0' }; on.main_menu_navigation = { Add: [{ Name: `${pre}_rest`, Type: 0, ...square, HitTestable: false, WidthKind: 1, HeightKind: 1, Background: '#000000F0' }] }; }
+      out.push([`UI/Layout/${pre}_soft.json`, json({ Prefabs: { MainMenu: on } })]);
+    } else if (soft) {
       const on = {}, size = softSize(d), path = high => `UI/Art/${pre}/${soft}_${high}.png`, over = { HitTestable: false, Floating: true };
       for (const n of MENU_BUTTONS) {
         const m = all.MainMenu?.[n] || {}; if (m.Remove) continue; const [wide, high] = size(n), trace = Object.entries(m).filter(([k]) => k.startsWith('BorderTrace'));
@@ -502,6 +535,6 @@ const Parts = (() => {
     return out;
   }
   const search = (p, q) => list(p).filter(x => (title(x) + ' ' + KINDS[x.kind].label + ' ' + JSON.stringify(x.data)).toLowerCase().includes(q.toLowerCase()));
-  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, needsOf, needsBox, nameAt, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, OVER, softBack, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, starter, startsCrisis, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
+  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, needsOf, needsBox, nameAt, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, OVER, OVER_LIGHT, softBack, seeOver, seeSize, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, starter, startsCrisis, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
     list, of, title, find, make, story, rekey, governmentFits, picKey, interfaceFiles, fileData, pathOf, files, kindOf, adoptPictures, codes, codeText, validate, search, techState, STYLES, STYLE_COLORS, rolesOf, FONTS, FONTS2, LOOKS, MAP_ICONS, MENU_BUTTONS, panelFile, corners, roundable, eachEl, picFile, idName };
 })();
