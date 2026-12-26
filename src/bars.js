@@ -14,11 +14,11 @@
   /* The bars of the game on the map, from the sketches, where the mod puts them. */
   function realBars(d, x) {
     if (!sketchReady || !has(sketches, 'ResourceBar')) return null; const on = lookTab === 'bars';
-    const windows = !on ? [] : { small: ['MapLayers', 'FleetInspector', 'SystemOverview'], large: ['FleetManagement'] }[barsOpen] || [];
+    const windows = !on ? [] : { small: ['MapLayers', 'FleetInspector', 'SystemOverview'], large: ['FleetManagement'], menu: ['TacticalOrders'] }[barsOpen] || [];
     // As in the game: a large window covers the lists, and only the time is in front of it.
-    const large = barsOpen === 'large' ? windows : [], small = large.length ? [] : windows;
-    const say = lookSys ? { NavigationBar: { hud_map_view: 'SYSTEM VIEW', hud_map_layers: 'SYSTEM: SOL' }, SpeedControls: { hud_system_banner: true, hud_system_label: 'SYSTEM VIEW', hud_system_name: 'SOL', hud_system_owner: 'YOUR SYSTEM' } } : { NavigationBar: { hud_map_view: 'GALAXY MAP', hud_map_layers: 'LAYERS: SECTORS' } }, up = Parts.nameUp(d);
-    return [...small, 'NavigationBar', 'ShortcutStrip', 'Outliner', 'ResourceBar', ...large, 'SpeedControls'].map(W => {
+    const large = barsOpen === 'large' ? windows : [], front = barsOpen === 'menu' ? windows : [], small = large.length || front.length ? [] : windows;
+    const say = lookSys ? { NavigationBar: { hud_map_view: 'SYSTEM VIEW', hud_map_layers: 'SYSTEM: SOL' }, SpeedControls: { hud_system_banner: true, hud_system_label: 'SYSTEM VIEW', hud_system_name: 'SOL', hud_system_owner: 'YOUR SYSTEM' } } : { NavigationBar: { hud_map_view: 'GALAXY MAP', hud_map_layers: 'LAYERS: SECTORS' } }, up = Parts.nameUp(d); say.TacticalOrders = { orders_status: false, player_orders_bar: true, orders_dropdown: true, orders_toggle: 'CLOSE', orders_selection_label: 'SEL', orders_galaxy: 'GALAXY', orders_stop: 'STOP', orders_clear: 'CLEAR', orders_menu: 'GAME MENU' };
+    return [...small, 'NavigationBar', 'ShortcutStrip', 'Outliner', 'ResourceBar', ...large, 'SpeedControls', ...front].map(W => {
       const e = drawer(d, x, { mine: { ...(W === 'SpeedControls' && up ? { hud_system_banner: { OffsetY: up } } : {}), ...d.win?.[W] }, W, say: say[W] })(winOf(W), null, 0, []); if (!e) return null; e.classList.add('gamebar'); e.setAttribute('aria-hidden', 'true'); if (windows.includes(W)) { e.classList.add('example'); return e; }
       return on ? Object.assign(e, dragBar(d, W, e)) : e;
     }).filter(Boolean);
@@ -30,14 +30,20 @@
     return { onpointerdown: v => { if (v.button) return; v.preventDefault(); e.setPointerCapture(v.pointerId); from = [v.clientX, v.clientY]; }, onpointermove: v => { if (from) e.style.transform = up ? `translate(0,${v.clientY - from[1]}px)` : `translate(${v.clientX - from[0]}px,0)`; }, onpointercancel: () => { from = null; e.style.transform = home; },
       onpointerup: v => { if (!from) return; from = null; e.style.transform = home; const r = $('#lookscreen').getBoundingClientRect(), b = Whole.barsOf(d), second = up ? v.clientY > r.top + r.height / 2 : v.clientX > r.left + r.width / 2, k = W === 'ResourceBar' ? 'res' : W === 'SpeedControls' ? 'time' : 'side', to = up ? (second ? 'bottom' : 'top') : (W === 'Outliner' ? !second : second) ? 'right' : 'left'; if (b[k] !== to) setBar(d, k, to); } };
   }
+  /* The list that the MENU button opens. */
+  const MENU_LIST = { orders_actions: ['p.menu.actions', 'Hide Galaxy, Stop and Clear', 'The panel of a system has a Galaxy button too, and that of a fleet or a ship has Stop orders. Clear, which drops the selection, has no other button.'], orders_selection_row: ['p.menu.sel', 'Hide the selection line', 'The lists show what is selected too.'] };
+  function menuList(d) {
+    const hidden = n => !!d.win?.TacticalOrders?.[n]?.Remove, hide = (n, on) => { lookAt = 'map'; lookSys = false; barsOpen = 'menu'; edit(() => { const w = d.win = d.win || {}, s = w.TacticalOrders = w.TacticalOrders || {}; if (on) s[n] = { Remove: true }; else delete s[n]; if (!Object.keys(s).length) delete w.TacticalOrders; }); };
+    return [h('h2.sec', null, 'The menu button'), h('p.hint', { style: 'margin:0 0 8px' }, 'The list that opens from MENU, next to the resources. The game menu itself always stays.'), Object.entries(MENU_LIST).map(([n, [key, name, about]]) => h('label.opt', { style: 'margin:0 0 8px' }, h('input', { type: 'checkbox', 'data-k': key, checked: hidden(n), onchange: e => hide(n, e.target.checked) }), h('span', null, name, h('small', null, about))))];
+  }
   function barsTab(d) {
     const b = Whole.barsOf(d), one = (k, l, about, opts) => [h('div.lbl', { id: 'bar-' + k }, l), h('div.seg', { role: 'group', 'aria-labelledby': 'bar-' + k }, opts.map(([v, t]) => h('button', { 'data-k': `p.bar.${k}.${v}`, 'aria-pressed': String(b[k] === v), class: b[k] === v ? 'on' : '', onclick: () => setBar(d, k, v) }, t))), h('p.hint', { style: 'margin:4px 0 14px' }, about)];
     return [h('h2.sec', null, 'Where the bars are'), h('p.hint', { style: 'margin:0 0 10px' }, 'Choose here, or drag a bar in the preview. The windows that open next to a bar move along, so nothing ends up under it.'),
       one('side', 'Menu bar', 'The lists of planets and fleets go to the other side.', [['left', 'Left'], ['right', 'Right']]), one('res', 'Resources', 'Your income and the capacity below it.', [['top', 'Top'], ['bottom', 'Bottom']]), one('time', 'Time', 'The speed, the date and the log. On the same side as the resources it goes next to them.', [['top', 'Top'], ['bottom', 'Bottom']]),
-      h('div.lbl', { id: 'bar-open' }, 'Open windows in the preview'), h('div.seg', { role: 'group', 'aria-labelledby': 'bar-open' }, [['none', 'None'], ['small', 'Small ones'], ['large', 'A large one']].map(([v, t]) => h('button', { 'data-k': 'p.bar.open.' + v, 'aria-pressed': String(barsOpen === v), class: barsOpen === v ? 'on' : '', onclick: () => { barsOpen = v; render(); } }, t))),
+      h('div.lbl', { id: 'bar-open' }, 'Open windows in the preview'), h('div.seg', { role: 'group', 'aria-labelledby': 'bar-open' }, [['none', 'None'], ['small', 'Small ones'], ['large', 'A large one'], ['menu', 'The menu']].map(([v, t]) => h('button', { 'data-k': 'p.bar.open.' + v, 'aria-pressed': String(barsOpen === v), class: barsOpen === v ? 'on' : '', onclick: () => { barsOpen = v; render(); } }, t))),
       h('div.lbl', { id: 'bar-scale', style: 'margin-top:12px' }, 'UI scale in the preview'), h('div.seg', { role: 'group', 'aria-labelledby': 'bar-scale' }, [75, 100, 120, 150].map(v => h('button', { 'data-k': 'p.bar.scale.' + v, 'aria-pressed': String(barScale === v), class: barScale === v ? 'on' : '', onclick: () => { barScale = v; render(); } }, v + '%'))),
       h('p.hint', { style: 'margin:4px 0 14px' }, barScale > 120 ? 'Large windows do not fit on the screen at this size, also without your mod. The bars still work.' : 'Players choose this in the settings of ORION. At 120%, a large window can touch a bar, as it does in the game itself.'),
-      alertsForm(d),
+      menuList(d), alertsForm(d),
       d.bars ? h('div.row', { style: 'margin-top:12px' }, h('button', { 'data-k': 'p.bar.reset', onclick: () => edit(() => { delete d.bars; }) }, 'As in the game')) : null,
       h('p.hint', { style: 'margin:14px 0 0' }, 'The menu on the right with the resources and the time at the top was tried in ORION: the map and the panel of a ship look right. Large windows were under the time, and now make room for it, but that is not tried yet. Neither are other places. Start a campaign with your mod and open a few windows before you share it.')];
   }
