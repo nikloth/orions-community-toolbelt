@@ -644,6 +644,14 @@ const Core = (() => {
 
   /* ---- zip ---- */
   const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  /* A picture as PNG, from rows of RGBA that each start with a 0. Not packed: the ZIP is small enough. */
+  const png = (w, h, raw) => {
+    const enc = new TextEncoder(), n32 = v => [v >>> 24, v >>> 16 & 255, v >>> 8 & 255, v & 255], part = (name, data) => { const d = new Uint8Array(data.length + 4); d.set(enc.encode(name)); d.set(data, 4); return [n32(data.length), d, n32(crc32(d))]; }, z = [[0x78, 1]]; let a = 1, b = 0;
+    for (let i = 0; i < raw.length; i += 65535) { const d = raw.subarray(i, i + 65535), n = d.length; z.push([i + n >= raw.length ? 1 : 0, n & 255, n >> 8, ~n & 255, ~n >> 8 & 255], d); }
+    for (const v of raw) { a = (a + v) % 65521; b = (b + a) % 65521; } z.push(n32((b << 16 | a) >>> 0));
+    const join = l => { const o = new Uint8Array(l.reduce((s, v) => s + v.length, 0)); let i = 0; for (const v of l) { o.set(v, i); i += v.length; } return o; };
+    return join([[137, 80, 78, 71, 13, 10, 26, 10], ...part('IHDR', [...n32(w), ...n32(h), 8, 6, 0, 0, 0]), ...part('IDAT', join(z)), ...part('IEND', [])]);
+  };
   const crc32 = d => { let c = ~0; for (const b of d) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return ~c >>> 0; };
   function zip(files) {
     const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
@@ -923,5 +931,5 @@ const Core = (() => {
 
   return { RES, MONTH, YEAR, ID_RE, EFFECTS, CONDS, VALUES, REPLIES, SCOPES, REPEATS, KINDS, KNOWN, STEP_BY_KIND, has, isObj, clone, uid, slug, unique, withCode, prefixed, codedPrefix, hasCode, planUniqueIds, planPrefix, applyUniqueIds, parseLoose, checkShape,
     visitNext, nextsOf, reachable, renameStep, walkTrigger, eachEffect, allFlags, chapterOf, chaptersOf, evTitle, time, fxShort, describeChoice, tally, routes, canStart, incoming, follows, flagsOf, outcomes, needs, wants, monthsOf, setMonths, dropMonths, setStart, stepsAfter, copySteps, pasteSteps, dropSteps, dropAnswers, copyEvents, search, setScope, hasPlace, waysOf, ticksOf, condText, answersOf, linksInto, linksFrom, link, unlink,
-    ordered, cleanEvent, testVersion, pct, smallPercents, dropChapters, chaptersOnlyIn, dropEvents, verNum, gameRange, nextVersion, pretty, modFiles, zip, unzip, badFile, goodPath, activeSvg, b64bytes, validate };
+    ordered, cleanEvent, testVersion, pct, smallPercents, dropChapters, chaptersOnlyIn, dropEvents, verNum, gameRange, nextVersion, pretty, modFiles, zip, unzip, badFile, goodPath, activeSvg, b64bytes, png, validate };
 })();

@@ -205,7 +205,7 @@ const Parts = (() => {
     const check = (o, colors) => { for (const k of Object.keys(o)) { const v = o[k]; if (v == null || v === '') continue; if (colors.includes(k)) { if (!HEX.test(v) || typeof v !== 'string') drop(o, k, 'color'); } else if (LOOK_NUMBERS.has(k)) { if (!good(v)) drop(o, k, 'number'); } else if (k === 'EdgeBorder') { if (!Array.isArray(v) || v.length !== 4 || !v.every(good)) drop(o, k, 'list of four numbers'); } } };
     const objects = (o, k, each) => { if (o[k] === undefined) return; if (!plain(o[k])) return void delete o[k]; for (const n of Object.keys(o[k])) plain(o[k][n]) ? each(o[k][n]) : delete o[k][n]; };
     const lists = (o, k, each) => { if (o[k] === undefined) return; if (!Array.isArray(o[k])) return void delete o[k]; o[k] = o[k].filter(plain); o[k].forEach(each); };
-    check(d, ['accent', 'menuText', 'scroll']); if (d.fx !== undefined) plain(d.fx) ? check(d.fx, ['traceColor', 'glowColor']) : delete d.fx;
+    check(d, ['accent', 'menuText', 'scroll']); if (d.fx !== undefined) plain(d.fx) ? (check(d.fx, ['traceColor', 'glowColor', 'softBack']), has(OVER, d.fx.over) || delete d.fx.over) : delete d.fx;
     if (d.whole !== undefined) { const o = d.whole; if (plain(o)) { check(o, ['back', 'accent']); if (!good(o.solid)) delete o.solid; for (const k of ['space', 'menu']) o[k] = !!o[k]; } else delete d.whole; } if (d.logo !== undefined) d.logo = logoOf(d); if (d.texts !== undefined) { d.texts = textsOf(d); if (!Object.keys(d.texts).length) delete d.texts; } if (d.alerts !== undefined) d.alerts = alertsOf(d); if (d.needs !== undefined) { d.needs = needsOf(d); if (d.needs.at === 'game') delete d.needs; } if (d.bars !== undefined) d.bars = plain(d.bars) ? Whole.barsOf(d) : {};
     objects(d, 'styles', s => check(s, Object.keys(STYLE_COLORS)));
     objects(d, 'win', w => { for (const n of Object.keys(w)) plain(w[n]) ? check(w[n], ['Background', 'TextColor', 'BorderColor', 'Glow']) : delete w[n]; });
@@ -223,6 +223,19 @@ const Parts = (() => {
   const fxNum = fx => { const n = (k, or, min, max) => Number.isFinite(fx[k]) ? Math.min(max, Math.max(min, fx[k])) : or; return { lap: n('lap', 1 / (FX_SPEED[fx.speed] || FX_SPEED['']), 0.5, 60), width: n('traceWidth', 2, 1, 10), length: n('traceLength', 18, 2, 100), size: n('glowSize', 14, 1, 80), strength: n('glowStrength', 80, 5, 100) }; };
   // A wave: each light runs a little faster than the one above it, so they spread. BorderTraceOffset does not move the light along the border (seen in ORION 0.3.2).
   const fxSpeed = (d, n) => { const l = menuOrder(d).filter(b => fxButtons(d.fx || {}, 'trace').includes(b) && !d.hide?.includes(b)); return Math.round(1000 * (1 + (d.fx?.wave ? 0.04 * Math.max(0, l.indexOf(n)) : 0)) / fxNum(d.fx || {}).lap) / 1000; };
+  /* What lights up when a player points at a button: a soft light or a thin line. ORION can only light up the whole box, so a picture lies on top: see-through where the light shows, and the color of the menu everywhere else. That needs a menu you cannot see through (tried in ORION 0.3.5). */
+  const OVER = { soft: 'A soft light', line: 'A thin line under the text' };
+  const MENU_SAYS = { button_continue: 'CONTINUE', button_new_game: 'NEW CAMPAIGN', button_load: 'LOAD CAMPAIGN', button_multiplayer: 'MULTIPLAYER', button_mods: 'MODS', button_settings: 'SETTINGS', button_game_guide: 'GAME GUIDE', button_about: 'ABOUT ORION', button_quit: 'QUIT TO DESKTOP' };
+  const softBack = d => { const own = d.fx?.softBack, rail = d.styles?.rail?.Background || ''; return (/^#[0-9a-f]{6}/i.test(own || '') ? own : /^#[0-9a-f]{6}$/i.test(rail) || (/^#[0-9a-f]{8}$/i.test(rail) && parseInt(rail.slice(7), 16) > 127) ? rail : '#07080A').slice(0, 7); };
+  const softSize = d => { const m = d.win?.MainMenu || {}, rail = m.main_menu_navigation?.WidthValue || 367.8; return n => [Math.round(rail * .95), Math.round(m[n]?.HeightValue || d.fx?.height || 60)]; };
+  /* The picture: 2 pixels larger than the button on every side, drawn at twice the size. */
+  const softPic = (color, wide, high, line) => {
+    const ease = u => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); }, W = (wide + 4) * 2, H = (high + 4) * 2, rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)), raw = new Uint8Array(H * (W * 4 + 1));
+    const low = Math.round(high / 2) + 16; // the line is 2 high, just below the text
+    const across = Array.from({ length: W }, (_, i) => { const x = (i + .5) / 2 - 2; return line ? ease((x - 16) / 4) * ease((215 - x) / 120) : ease(x / 18) * ease((wide - 14 - x) / Math.max(20, wide - 184)); });
+    for (let y = 0; y < H; y++) { const at = (y + .5) / 2 - 2, v = line ? Number(at >= low && at < low + 2) : ease((high / 2 - Math.abs(at - high / 2)) / (high * .32)); for (let x = 0; x < W; x++) raw.set([...rgb, Math.round(255 * (1 - across[x] * v))], y * (W * 4 + 1) + 1 + x * 4); }
+    return C.png(W, H, raw);
+  };
   const FX_READY = { run: ['Running light', { trace: 'one' }], wave: ['Wave', { trace: 'all', wave: true, lap: 4 }], soft: ['Soft glow', { glow: 'one', glowSize: 24, glowStrength: 45 }], neon: ['Neon', { trace: 'one', traceWidth: 3, glow: 'all', glowSize: 10, glowStrength: 60 }], scan: ['Slow scan', { trace: 'all', traceLength: 45, traceWidth: 1, lap: 10 }], alarm: ['Alarm', { trace: 'all', traceWidth: 4, traceLength: 30, lap: 1, traceColor: '#E6473F', glow: 'all', glowColor: '#E6473F' }] };
   const fxButtons = (fx, k) => fx[k] === 'all' ? MENU_BUTTONS : fx[k] === 'one' ? ['button_continue'] : fx[k] === 'some' ? MENU_BUTTONS.filter(n => (fx[k + 'On'] || []).includes(n)) : [];
   /* The boxes under the menu buttons: the last save, the guide and the version. */
@@ -265,6 +278,8 @@ const Parts = (() => {
     if (all0 || d.shape === 'square') { const all = (n, c) => { if (own[n] == null) put(n, c); }; ROUND_BIG.forEach(n => all(n, corners(all0, cut))); ROUND_SMALL.forEach(n => all(n, corners(Math.min(14, all0), cut))); all('Header', topOnly(corners(all0, cut))); }
     if (d.menuText) put('MenuItem', { Text: d.menuText });
     if (d.badge) put(camel + 'Badge', { Font: 'ChakraPetch-SemiBold', FontSize: 18, Text: d.menuText || d.accent || '#FFFFFF' });
+    const soft = has(OVER, d.fx?.over) && d.fx.over; // the picture on top of each button does the rest, so nothing else may shine through it
+    if (soft) { const none = { Background: '#00000000', Border: '#00000000', EdgeBorder: [0, 0, 0, 0] }; put('MenuRail', { Background: softBack(d), Border: '#00000000', EdgeBorder: [0, 0, 0, 0] }); ['MenuItem', 'MenuItemSelected', 'MenuItemDanger', 'MenuItemDangerSelected'].forEach(n => put(n, none)); }
     const val = v => Array.isArray(v) ? `[${v.join(', ')}]` : /^#/.test(v) ? q(v) : v, fonts = [d.font && `  Inter-SemiBold: ${d.font}\n`, d.font2 && `  Inter-Regular: ${d.font2}\n`].filter(Boolean), pal = (d.palette || []).filter(([a, b]) => a && b);
     const style = (d.accent ? `Accent: ${q(d.accent)}\n` : '') + (fonts.length ? 'Fonts:\n' + fonts.join('') : '') + (Object.values(roles).some(v => Object.keys(v).length) ? 'Roles:\n' + Object.entries(roles).filter(([, v]) => Object.keys(v).length).map(([n, v]) => `  ${n}:\n` + Object.entries(v).map(([f, c]) => `    ${f}: ${val(c)}\n`).join('')).join('') : '') + (pal.length ? 'Palette:\n' + pal.map(([a, b]) => `  ${q(a)}: ${q(b)}\n`).join('') : '');
     if (style) out.push([`UI/Styles/${pre}_style.claystyle`, style]);
@@ -279,7 +294,7 @@ const Parts = (() => {
     fxButtons(fx, 'glow').forEach(n => { const [R, G, B] = fxColor(fx.glowColor); set('MainMenu', n, { GlowSpread: fxn.size, GlowR: R, GlowG: G, GlowB: B, GlowA: fxn.strength / 100 }); });
     if (fx.height) MENU_BUTTONS.forEach(n => set('MainMenu', n, { HeightKind: 3, HeightValue: fx.height })); if (fx.gap != null) set('MainMenu', 'main_menu_navigation', { ChildGap: fx.gap });
     if (d.bare) MENU_BOXES.forEach(n => set('MainMenu', n, { Remove: true }));
-    if (d.nofade) set('MainMenu', 'main_menu_navigation', { GradientMode: 0, GradientA: 0 });
+    if (d.nofade || soft) set('MainMenu', 'main_menu_navigation', { GradientMode: 0, GradientA: 0 });
     if (d.logo) { const l = d.logo.at !== 'title', size = { WidthValue: d.logo.size, HeightValue: d.logo.size }; set('MainMenu', 'Image', d.logo.at === 'none' ? { Remove: true } : l ? { ...logoLine(d.logo), ...size } : size); if (l && d.logo.at !== 'none') set('MainMenu', 'main_menu_identity', { WidthKind: 1, HeightKind: 1 }); }
     if (d.badge) set('MainMenu', 'window_main_menu', { Add: [{ Name: pre + '_badge', Type: 1, Text: d.badge, StyleRole: camel + 'Badge', ...place(d.badgeCorner, 40, 60) }] });
     for (const [w, els] of Object.entries(Whole.places(d))) for (const [n, o] of Object.entries(els)) set(w, n, o);
@@ -296,6 +311,19 @@ const Parts = (() => {
     };
     if (!cut) for (const [w, root] of Object.entries({ ...sketchBook.all, ...p.wins })) low(w, root, 0);
     (d.hide || []).forEach(n => { (all.MainMenu = all.MainMenu || {})[n] = { Remove: true }; });
+    if (soft) {
+      const on = {}, size = softSize(d), path = high => `UI/Art/${pre}/${soft}_${high}.png`, over = { HitTestable: false, Floating: true };
+      for (const n of MENU_BUTTONS) {
+        const m = all.MainMenu?.[n] || {}; if (m.Remove) continue; const [wide, high] = size(n), trace = Object.entries(m).filter(([k]) => k.startsWith('BorderTrace'));
+        on[n] = { Add: [{ Name: `${pre}_${soft}_${n}`, Type: 4, ImagePath: path(high), ...over, FloatAnchor: 0, OffsetX: -2, OffsetY: -2, WidthKind: 3, WidthValue: wide + 4, HeightKind: 3, HeightValue: high + 4 }] };
+        // What the picture would cover goes on top of it: the text, the light along the border, and how many mods are on.
+        if (soft === 'line') on[n].Add.push({ Name: `${pre}_text_${n}`, Type: 1, Text: MENU_SAYS[n], StyleRole: n === 'button_continue' ? 'MenuItemSelected' : n === 'button_quit' ? 'MenuItemDanger' : 'MenuItem', BgA: 0, ...over, FloatAnchor: 3, OffsetX: 18, OffsetY: 0, ...Object.fromEntries(['TextColor', 'FontSize'].filter(k => m[k] != null).map(k => [k, m[k]])) });
+        if (trace.length) { on[n].Add.push({ Name: `${pre}_light_${n}`, Type: 0, ...over, FloatAnchor: 0, WidthKind: 3, WidthValue: wide, HeightKind: 3, HeightValue: high, BgA: 0, ...Object.fromEntries(Object.entries(m).filter(([k]) => /^(Radius|CornerStyle)/.test(k))), ...Object.fromEntries(trace) }); trace.forEach(([k]) => delete m[k]); }
+        if (n === 'button_mods' && !all.MainMenu?.button_mods_key?.Remove) on[n].Add.push({ Name: `${pre}_mods_on`, ActionId: 'button_mods_key', Type: 1, Text: '0 ACTIVE', StyleRole: 'Label', BgA: 0, ...over, FloatAnchor: 5, OffsetX: -8 });
+        if (!out.some(([f]) => f === path(high))) out.push([path(high), softPic(softBack(d), wide, high, soft === 'line')]);
+      }
+      out.push([`UI/Layout/${pre}_soft.json`, json({ Prefabs: { MainMenu: on } })]);
+    }
     // The order: each one goes after the one above it, from the top down.
     const seen = l => l.filter(k => !(d.hide || []).includes(k) && !all.MainMenu?.[k]?.Remove), order = seen(menuOrder(d));
     if (order.join() !== seen(MENU_ORDER).join()) { const old = all.MainMenu || {}, m = {}; order.forEach((k, i) => { m[k] = { ...(i ? { After: order[i - 1] } : {}), ...old[k] }; if (['Before', 'MoveInto'].some(f => old[k]?.[f])) delete m[k].After; if (!Object.keys(m[k]).length) delete m[k]; }); for (const k of Object.keys(old)) if (!m[k]) m[k] = old[k]; all.MainMenu = m; }
@@ -471,6 +499,6 @@ const Parts = (() => {
     return out;
   }
   const search = (p, q) => list(p).filter(x => (title(x) + ' ' + KINDS[x.kind].label + ' ' + JSON.stringify(x.data)).toLowerCase().includes(q.toLowerCase()));
-  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, needsOf, needsBox, nameAt, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, starter, startsCrisis, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
+  return { LOGO_AT, logoOf, logoBox, TEXTS, textsOf, ALERTS_AT, alertsOf, alertsBox, needsOf, needsBox, nameAt, HEX, sketchBook, styleList, roundRole, cleanLook, cleanWindow, MENU_BUTTONS, OVER, softBack, fxButtons, fxNum, fxSpeed, FX_READY, MENU_ORDER, menuOrder, KINDS, COLORS, SHIPSETS, ETHICS, GOVERNMENTS, RULERS, FAITHS, ORIGINS, PLANETS, HOME_PLANETS, STARS, SHIPS, CRISIS_MORE, starter, startsCrisis, FACTION_IDS, TECHS, STRENGTHS, FOCUS, AI_MORE, EFFECT_CODES, AI_CODES, GOVERNOR, BRANCHES, TIERS, BONUSES, TECH_MORE, RARE, MEGA, WEAPONS, SIZES, FREE_BUILDINGS, BUILDING_MAKES, TIER_LISTS, BEHAVIORS, INVADERS, LIMITS, MENU, HIDEABLE, CORNERS, SLOTS, KNOWN,
     list, of, title, find, make, story, rekey, governmentFits, picKey, interfaceFiles, fileData, pathOf, files, kindOf, adoptPictures, codes, codeText, validate, search, techState, STYLES, STYLE_COLORS, rolesOf, FONTS, FONTS2, LOOKS, MAP_ICONS, MENU_BUTTONS, panelFile, corners, roundable, eachEl, picFile, idName };
 })();

@@ -248,6 +248,9 @@ ol.steps{margin:0;padding-left:20px}ol.steps li{margin-bottom:6px}
 .ce.kd{cursor:pointer}.ce.kd:hover:not(.picked){outline:1px dashed #dbe4ea;outline-offset:2px}.ce.kd.picked{outline-offset:2px}.mi.kdon{outline:2px solid #4bb8d1;outline-offset:-2px}
 @supports(corner-shape:bevel){.scr.cutc .mi.glow{clip-path:none;border-radius:0 var(--cut) 0 var(--cut);corner-shape:bevel}}
 .kinds .sample{white-space:normal;text-align:center}
+.scr.menu:is(.oversoft,.overline) .rail{background:var(--sb);border-color:transparent}.scr.menu:is(.oversoft,.overline) .mi:not(#\#){background:none;border-color:transparent;clip-path:none}
+.scr.menu:is(.oversoft,.overline) .mi:not(#\#):hover{--h:var(--hv,color-mix(in srgb,var(--ac) 14%,transparent))}.scr.menu:is(.oversoft,.overline) .mi.sel:not(#\#):hover{--h:var(--hvs,var(--hv))}.scr.menu:is(.oversoft,.overline) .mi.quit:not(#\#):hover{--h:var(--hvq,var(--hv))}
+.scr.menu.oversoft .mi:not(#\#):hover{background:linear-gradient(90deg,var(--sb),transparent 5% 48%,var(--sb) 96%),linear-gradient(var(--sb),transparent 32% 68%,var(--sb)),var(--h)!important}.scr.menu.overline .mi:not(#\#):hover{background:linear-gradient(90deg,var(--h) 45%,transparent) calc(18*var(--u)) calc(50% + 17*var(--u))/calc(200*var(--u)) max(1px,calc(2*var(--u))) no-repeat!important}
 .rail.fade::before{content:"";position:absolute;inset:0;z-index:-2;background:linear-gradient(transparent,#00000069);pointer-events:none}
 .vibe{border:1px solid var(--line,#26313a);border-left:3px solid #D96B26;border-radius:6px;padding:10px 14px;margin:0 0 18px;max-width:640px}.vibe p{margin:4px 0 10px}
 .stored{margin:22px 0 4px;max-width:640px}.stored p{margin:4px 0 0;color:var(--muted)}
