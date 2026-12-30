@@ -680,7 +680,7 @@ const Core = (() => {
   /* Reads the text the way a browser does, so that code written with &#…; or split over lines is found too. */
   const activeSvg = t => {
     t = t.replace(/\0/g, '').replace(/&#x([0-9a-f]{1,8});?/gi, (_, n) => letter(parseInt(n, 16))).replace(/&#(\d{1,8});?/g, (_, n) => letter(+n)).replace(/&colon;/gi, ':').replace(/&(tab|newline);/gi, '');
-    return /<\s*([\w-]+:)?(script|iframe|handler|listener)\b|[\s"'\/]on[a-z]+\s*=/i.test(t) || /(java|vb)script:/i.test(t.replace(/[\s\u0000-\u001f]/g, ''));
+    return /<\s*([\w-]+:)?(script|iframe|handler|listener)\b|[\s"'\/]on[a-z]+\s*=|attributeName\s*=\s*["']?\s*on/i.test(t) || /(java|vb)script:/i.test(t.replace(/[\s\u0000-\u001f]/g, ''));
   };
   /* Says why a file must not go into a mod, or gives back an empty text. */
   function badFile(name, d) {
