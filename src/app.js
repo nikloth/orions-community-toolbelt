@@ -343,7 +343,8 @@
       const root = `${P.folder}/${P.manifest.contentPath}/`, partFiles = Parts.files(P, test).map(([n, d]) => ({ name: root + n, data: typeof d === 'string' ? new TextEncoder().encode(d) : d }));
       if (new Set(partFiles.map(f => f.name.toLowerCase())).size < partFiles.length || partFiles.some(f => /(^|\/)\.\.?(\/|$)|[\\:*?"<>|]/.test(f.name) || /\/\//.test(f.name))) return toast('Fix the problems first: two parts would get the same file, or a name cannot be a file name.', true);
       const harm = partFiles.map(f => [f.name.slice(root.length), C.badFile(f.name.slice(root.length), f.data)]).filter(f => f[1]); if (harm.length) return dialogClose('Not exported', ['These files do not belong in a mod for ORION. Remove them first, under Mod details or where you added them.', ...harm.map(([n, why]) => `${n}: ${why}`)]);
-      download(`${P.folder}${test ? '-TEST' : ''}-${safeName(P.manifest.version)}.zip`, C.zip([...C.modFiles(P, test), ...partFiles].map(f => flat() ? { ...f, name: f.name.slice(P.folder.length + 1) } : f)));
+      // Many computers name the folder after the ZIP. Without the version in it, a new one lands in the same folder.
+      download(`${P.folder}${test ? '-TEST' : ''}.zip`, C.zip([...C.modFiles(P, test), ...partFiles].map(f => flat() ? { ...f, name: f.name.slice(P.folder.length + 1) } : f)));
       tour().exported = 1; keepTour(); renderTour();
       if (!test) { P.sent = { ...P.sent, ...Object.fromEntries(P.events.map(e => [e.uid, e.data.id])) }; changed(); render(); } // from here on their ids stay as they are
       await snapshot(test ? 'Test export' : 'Export ' + P.manifest.version, false).catch(() => {});
@@ -363,7 +364,7 @@
       h('h3', null, 'Put it in the game'),
       h('div.lbl', { id: 'ziptop' }, 'What the ZIP has inside'),
       h('div.seg', { role: 'group', 'aria-labelledby': 'ziptop', style: 'margin-bottom:8px' }, [['folder', 'The mod folder'], ['flat', 'Only its files']].map(([v, l]) => { const on = flat() === (v === 'flat'); return h('button', { 'data-k': 'zip.' + v, class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => { try { localStorage.setItem('orion-zip', v); } catch {} d.close(); exportDialog().then(() => $('dialog [data-k="zip.' + v + '"]')?.focus()); } }, l); })),
-      flat() ? h('p', null, `Unpack the ZIP into a folder of its own, so that you get Mods/${P.folder}/orion.mod.json. `, h('b', null, 'Many computers make that folder for you.'))
+      flat() ? h('p', null, `Unpack the ZIP into a folder of its own, so that you get Mods/${P.folder}/orion.mod.json. `, h('b', null, 'Many computers make that folder for you.'), ` If it gets another name, such as ${P.folder} (1), rename it to ${P.folder}. Delete the folder of the older version first, so that you never have two.`)
         : h('p', null, `Unpack the ZIP in your Mods folder, so that you get Mods/${P.folder}/orion.mod.json. `, h('b', null, 'If your computer made an extra folder around it, move the inner one out, or choose “Only its files” above.')), h('p', null, 'Open MODS in ORION and enable the mod. ' + (Parts.of(P, 'interface').length ? 'Close the MODS page to see your changes to the interface. ' : '') + (P.events.length || Parts.list(P).some(x => x.kind !== 'interface') ? 'Start a new campaign for the rest. ' : '') + 'If something is wrong, a message stands under the description of the mod.'),
       paths.map(([os, p]) => h('div.line', null, h('span', { style: 'width:70px' }, os), h('code.grow', null, p), h('button', { onclick: () => copy(p) }, 'Copy')))),
     [h('button', { onclick: () => d.close() }, 'Close')]);

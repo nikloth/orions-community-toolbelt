@@ -91,7 +91,7 @@ const manifest = { id: 'com.test.imported', name: 'Imported Mod', author: 'Test'
   });
   let zip, proj;
   await ok('export a ZIP that unzip accepts', async () => {
-    await btn('Export to ORION').click(); await shot('export'); zip = await down(() => btn('Export ZIP').click()); await btn('Close').click();
+    await btn('Export to ORION').click(); await shot('export'); zip = await down(() => btn('Export ZIP').click()); assert.equal(path.basename(zip), 'star-stories.zip', 'no version in the name of the folder'); await btn('Close').click();
     execFileSync('unzip', ['-t', zip]); const l = execFileSync('unzip', ['-Z1', zip]).toString().trim().replace(/author_[a-z0-9]{4}_/, 'author_').split('\n').sort();
     assert.deepEqual(l, ['star-stories/content/Definitions/Events/test_author_silent_beacon.json', 'star-stories/content/Definitions/Events/test_author_silent_beacon_part2.json', 'star-stories/orion.mod.json']);
   });
@@ -199,7 +199,7 @@ const manifest = { id: 'com.test.imported', name: 'Imported Mod', author: 'Test'
     await title('Drifting Cargo'); assert.equal(await id(), pre + 'drifting_cargo'); await title(''); assert.equal(await id(), pre + 'drifting_cargo'); await title('Lost Ore'); assert.equal(await id(), pre + 'lost_ore');
     // A second event with the same title gets a number.
     await btn('+ New event').click(); await btn('Create event').click(); await title('Lost Ore'); assert.equal(await id(), pre + 'lost_ore_2');
-    await saved(); await btn('Export to ORION').click(); await down(() => btn('Export test version').click()); await btn('Close').click(); await title('Third Name'); assert.equal(await id(), pre + 'third_name');
+    await saved(); await btn('Export to ORION').click(); assert.match(path.basename(await down(() => btn('Export test version').click())), /^[a-z-]+-TEST\.zip$/); await btn('Close').click(); await title('Third Name'); assert.equal(await id(), pre + 'third_name');
     await btn('Export to ORION').click(); await down(() => btn('Export ZIP', false).click()); await btn('Close').click(); await title('Fourth Name'); assert.equal(await id(), pre + 'third_name');
     // Neither undo nor a reload may loosen it again.
     while (await btn('Undo').isEnabled() && await p.locator('.node.step').count()) await btn('Undo').click(); while (!await p.locator('.node.step').count()) await btn('Redo').click();
