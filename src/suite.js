@@ -318,9 +318,9 @@
     const putBack = v => { edit(() => { const [d, x] = now(); dropPic(x, n); if (v.made) d.ownIcons = { ...d.ownIcons, [n]: { ...v.made } }; else P.pics = { ...P.pics, [Parts.picKey(x, 'map-' + n)]: svgData(v.svg) }; }); draw(); };
     const put = (v, o) => { edit(() => { const [d, x] = now(); dropPic(x, n); d.ownIcons = { ...d.ownIcons, [n]: { ...Parts.ownIcon(d, n), ...v } }; }, o); draw(); };
     /* The same picture as code. Only code that works is kept, and the drawing follows while you type. */
-    const say = wrong => { problem.textContent = wrong ? wrong + ' Until this is fixed, your mod keeps the last version that worked.' : ''; code.setAttribute('aria-invalid', String(!!wrong)); stage.classList.toggle('old', !!wrong); };
-    const problem = h('p.codeerr', { id: 'iconerr', role: 'status' });
-    const use = key => { const { svg, wrong } = readSvg(code.value); say(wrong); if (svg) { edit(() => { const [, y] = now(); P.pics = { ...P.pics, [Parts.picKey(y, 'map-' + n)]: svgData(svg) }; }, { key }); draw(true); } };
+    const say = (wrong, risk) => { problem.className = 'codestate ' + (risk ? 'risky' : wrong ? 'wrong' : 'fine'); problem.replaceChildren(h('b', null, risk ? '⚠ Blocked, this could be harmful' : wrong ? '✕ There is a mistake in the code' : '✓ The code works'), h('span', null, wrong ? wrong + ' Until this is fixed, your mod keeps the last version that worked.' : 'No scripts or links to other places found.')); code.setAttribute('aria-invalid', String(!!wrong)); stage.classList.toggle('old', !!wrong); };
+    const problem = h('p.codestate', { id: 'iconerr', role: 'status' });
+    const use = key => { const { svg, wrong, risk } = readSvg(code.value); say(wrong, risk); if (svg) { edit(() => { const [, y] = now(); P.pics = { ...P.pics, [Parts.picKey(y, 'map-' + n)]: svgData(svg) }; }, { key }); draw(true); } };
     const code = h('textarea.mono', { 'data-k': 'icon.code', rows: 9, spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'SVG code', 'aria-describedby': 'iconerr', oninput: () => use('icon.code' + n) });
     const add = l => { const at = code.value.lastIndexOf('</svg>'); if (at < 0) return toast('The code needs </svg> at the end first.', true); code.setRangeText(l.map(t => '  ' + t + '\n').join(''), at, at, 'select'); use(null); code.scrollTop = code.scrollHeight; };
     const whole = t => { code.value = t; use(null); };
@@ -364,12 +364,12 @@
           h('div.row', null, undoB, redoB, h('button', { 'data-k': 'icon.empty', onclick: () => whole(EMPTY_SVG) }, 'Start empty')),
           h('div.lbl', null, 'On the map'), h('div.row.nw.onmap', null, tint, h('span.disc.small', null, small[0]), h('span.disc.tiny', null, small[1]), h('p.hint', null, 'ORION mixes in a color of its own, which is shown here.')))),
         h('details.more', { id: 'iconcode', open: innerWidth > 800 ? '' : null }, h('summary', { 'data-k': 'icon.codeopen' }, 'SVG code'),
-          h('p.hint', { style: 'margin:0 0 8px' }, 'Your icon as text. Change it here, or paste an SVG from another program, and the drawing follows while you type. Code that could be harmful is never used.'), code, problem,
+          h('p.hint', { style: 'margin:0 0 8px' }, 'Your icon as text. Change it here, or paste an SVG from another program, and the drawing follows while you type.'), problem, code,
           h('div.row', { role: 'group', 'aria-label': 'Add a shape' }, h('span.hint', { style: 'margin:0' }, 'Add:'), Object.entries(SVG_BITS).map(([k, t]) => h('button', { 'data-k': 'icon.add.' + k, onclick: () => { add([t]); code.focus(); } }, k))))), main);
     const draw = typed => {
       const [d, x] = now(), url = P.pics?.[Parts.picKey(x, 'map-' + n)], plan = Parts.iconPlan(d, n), mine = Parts.ownIcon(d, n), pic = url || svgUrl(Parts.madeIcon(plan)), key = document.activeElement?.closest?.('.iconmake') && document.activeElement.dataset.k;
       const top = box.querySelector('.symlist')?.scrollTop;
-      if (!typed) { code.value = url ? svgText(url) : Parts.madeIcon(plan).replace(/></g, '>\n<').replace(/\n<(?!\/svg)/g, '\n  <'); say(''); }
+      if (!typed) { code.value = url ? svgText(url) : Parts.madeIcon(plan).replace(/></g, '>\n<').replace(/\n<(?!\/svg)/g, '\n  <'); { const { wrong, risk } = readSvg(code.value); say(wrong, risk); } }
       for (const i of [img, ...small]) i.src = pic; size(); undoB.disabled = undo[undo.length - 1] === first; redoB.disabled = !(back && redo.length);
       main.replaceChildren(...[h('p.hint', { style: 'margin:0 0 12px' }, url ? 'This is your own drawing. Choosing a frame, a symbol or a color here replaces it.' : mine ? 'Choose a frame, a symbol and a color, or draw on top.' : loose ? 'Draw something, or choose a frame, a symbol and a color. Then choose below which ship, station or planet gets it. You can also do that later.' : 'This is where you start. Your mod uses the icon as soon as you change something here.'),
         h('div.two', null, lab('Frame', pick(plan.frame, Object.entries(Parts.FRAMES).map(([k, v]) => [k, v[0]]), v => put({ frame: v }), 'icon.frame')), lab('Color', h('input.swatch', { type: 'color', 'data-k': 'icon.color', value: plan.color, onchange: e => put({ color: e.target.value.toUpperCase() }) }))),
@@ -407,7 +407,7 @@
     if (!/<svg[\s>]/.test(t)) return no('The code has to start with <svg and end with </svg>.');
     if (t.length > 1e6) return no('This picture is above 1 MB. Make it smaller.');
     if (!/<svg[^>]*\sxmlns\s*=/.test(t)) t = t.replace(/<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
-    const risk = unsafeSvg(t); if (risk) return no('Not used, to be safe. ' + risk);
+    const risk = unsafeSvg(t); if (risk) return { wrong: risk, risk: true };
     const x = new DOMParser().parseFromString(t, 'image/svg+xml'), bad = x.querySelector('parsererror'), root = x.documentElement;
     if (bad) { const l = /line (\d+)/i.exec(bad.textContent); return no(`Something is not right${l ? ' near line ' + l[1] : ''}. Check that every < has a > and that every shape ends with />.`); }
     if (root.localName !== 'svg' || root.namespaceURI !== 'http://www.w3.org/2000/svg') return no('The code has to start with <svg and end with </svg>.');
