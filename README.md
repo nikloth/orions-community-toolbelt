@@ -57,6 +57,8 @@ To work offline, download `index.html` and open it with a double-click. There is
 
 Clearing the browser's site data removes the first two, so choose a backup folder, or use **Save file** for anything you want to keep. The tool reminds you when a mod is only in the browser. To get a mod back from the folder, use **Import** and choose its file.
 
+Icons you draw keep their own list of up to 15 earlier versions in the icon editor.
+
 Each backup says what changed since the one before. **Look inside** brings back a single event, part or panel and leaves the rest of your work alone. Automatic backups are thinned out with age: the newest 40, then one a day for a month, then one a week for a year.
 
 A deleted mod goes to the bin under **Mods**, and stays there for 30 days.

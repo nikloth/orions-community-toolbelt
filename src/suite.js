@@ -219,7 +219,7 @@
   /* ---- the icon editor: a window of its own with a drawing, the choices and the code of one icon ---- */
   const svgEl = (tag, o) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(o)) e.setAttribute(k, v); return e; };
   const EMPTY_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n</svg>';
-  const PEN_TOOLS = { pen: ['Pen', 'Hold and draw. Click once for a dot.'], line: ['Line', 'Hold where the line starts and let go where it ends.'], box: ['Box', 'Hold in one corner and let go in the other.'], circle: ['Circle', 'Hold in one corner and let go in the other.'], fill: ['Fill', 'Click inside a shape to fill it, or on a line to color the line.'], erase: ['Eraser', 'Click a shape to take it away.'] };
+  const PEN_TOOLS = { pen: ['Pen', 'Hold and draw. Click once for a dot.'], line: ['Line', 'Hold where the line starts and let go where it ends.'], box: ['Box', 'Hold in one corner and let go in the other.'], circle: ['Circle', 'Hold in one corner and let go in the other.'], fill: ['Fill', 'Click inside a shape to fill it, or on a line to color the line.'], move: ['Move', 'Drag a shape to another place.'], erase: ['Eraser', 'Click a shape to take it away.'] };
   const SVG_SHAPES = 'path,rect,circle,ellipse,line,polyline,polygon,text,image,use';
   /* Leaves out the points of a hand-drawn line that change little, so the code stays short. */
   function fewer(p, most) {
@@ -244,29 +244,76 @@
     if (tool === 'box') return `<rect x="${num(x)}" y="${num(y)}" width="${num(W)}" height="${num(H)}" ${look}/>`;
     return num(W) === num(H) ? `<circle cx="${num(x + W / 2)}" cy="${num(y + H / 2)}" r="${num(W / 2)}" ${look}/>` : `<ellipse cx="${num(x + W / 2)}" cy="${num(y + H / 2)}" rx="${num(W / 2)}" ry="${num(H / 2)}" ${look}/>`;
   }
-  /* Finds the top shape at a point and changes it: the eraser takes it away, the bucket colors it. Each shape is painted alone on a tiny picture to see if it is there, so the code itself never becomes part of the page. */
-  async function changeAt(t, x, y, k, color) {
-    const read = () => new DOMParser().parseFromString(readSvg(t).svg, 'image/svg+xml'), shapes = d => [...d.querySelectorAll(SVG_SHAPES)].filter(e => !e.closest('defs,clipPath,mask,symbol,pattern,marker'));
+  const svgDoc = t => new DOMParser().parseFromString(readSvg(t).svg, 'image/svg+xml'), svgParts = d => [...d.querySelectorAll(SVG_SHAPES)].filter(e => !e.closest('defs,clipPath,mask,symbol,pattern,marker'));
+  const svgDone = d => new XMLSerializer().serializeToString(d).replace(/\n\s*(?=\n)/g, '');
+  const setLook = (e, o) => { for (const [a, v] of Object.entries(o)) { e.style.removeProperty(a); if (v == null) e.removeAttribute(a); else if (e.ownerDocument.querySelector('style')) e.style.setProperty(a, v); else e.setAttribute(a, v); } if (!e.getAttribute('style')) e.removeAttribute('style'); };
+  /* Is one shape at a point? It is painted alone on a tiny picture to see, so the code itself never becomes part of the page. */
+  async function shapeThere(t, i, x, y, r, look) {
     const c = h('canvas', { width: 9, height: 9 }), g = c.getContext('2d', { willReadFrequently: true });
-    const set = (e, o) => { for (const [a, v] of Object.entries(o)) { e.style.removeProperty(a); if (v == null) e.removeAttribute(a); else if (e.ownerDocument.querySelector('style')) e.style.setProperty(a, v); else e.setAttribute(a, v); } if (!e.getAttribute('style')) e.removeAttribute('style'); };
-    const there = async (i, r, look) => {
-      const d = read(), all = shapes(d), root = d.documentElement; all.forEach((e, j) => j !== i && !all[i].contains(e) && !e.contains(all[i]) && e.remove()); set(all[i], look);
-      for (const [a, v] of Object.entries({ viewBox: `${x - r} ${y - r} ${2 * r} ${2 * r}`, width: 9, height: 9 })) root.setAttribute(a, v);
-      const im = new Image(); im.src = svgData(new XMLSerializer().serializeToString(d)); try { await im.decode(); } catch { return false; }
-      g.clearRect(0, 0, 9, 9); g.drawImage(im, 0, 0, 9, 9); return g.getImageData(0, 0, 9, 9).data.some((v, j) => j % 4 === 3 && v > 20);
-    };
-    for (let i = Math.min(shapes(read()).length, 400) - 1; i >= 0; i--) {
-      const line = color && await there(i, .4 * k, { fill: 'none' }), hit = line || (color ? await there(i, .4 * k, { fill: '#000', 'fill-opacity': 1 }) : await there(i, 1.4 * k, {}));
-      if (!hit) continue;
-      const out = read(), e = shapes(out)[i]; if (color && e.localName === 'image') continue;
-      if (!color) e.remove(); else set(e, line ? { stroke: color } : { fill: color, 'fill-opacity': null });
-      return new XMLSerializer().serializeToString(out).replace(/\n\s*(?=\n)/g, '');
+    const d = svgDoc(t), all = svgParts(d), root = d.documentElement; all.forEach((e, j) => j !== i && !all[i].contains(e) && !e.contains(all[i]) && e.remove()); setLook(all[i], look);
+    for (const [a, v] of Object.entries({ viewBox: `${x - r} ${y - r} ${2 * r} ${2 * r}`, width: 9, height: 9 })) root.setAttribute(a, v);
+    const im = new Image(); im.src = svgData(new XMLSerializer().serializeToString(d)); try { await im.decode(); } catch { return false; }
+    g.drawImage(im, 0, 0, 9, 9); return g.getImageData(0, 0, 9, 9).data.some((v, j) => j % 4 === 3 && v > 20);
+  }
+  const INSIDE = { fill: '#000', 'fill-opacity': 1 }, lastShape = t => Math.min(svgParts(svgDoc(t)).length, 400) - 1;
+  /* The bucket colors the top shape at a point, and the eraser (no color) takes it away. */
+  async function changeAt(t, x, y, k, color) {
+    for (let i = lastShape(t); i >= 0; i--) {
+      const line = color && await shapeThere(t, i, x, y, .4 * k, { fill: 'none' });
+      if (!line && !(color ? await shapeThere(t, i, x, y, .4 * k, INSIDE) : await shapeThere(t, i, x, y, 1.4 * k, {}))) continue;
+      const d = svgDoc(t), e = svgParts(d)[i]; if (color && e.localName === 'image') continue;
+      if (!color) e.remove(); else setLook(e, line ? { stroke: color } : { fill: color, 'fill-opacity': null });
+      return svgDone(d);
     }
     return '';
   }
+  /* Which shape to drag: the top one that shows at the point, or else the one around it. */
+  async function shapeAt(t, x, y, k) { for (const look of [{}, INSIDE]) for (let i = lastShape(t); i >= 0; i--) if (await shapeThere(t, i, x, y, look === INSIDE ? .4 * k : 1.4 * k, look)) return i; return -1; }
+  /* The path moved by changing its own numbers. Nothing when it is written in a way that is not safe to change. */
+  function movedPath(p, dx, dy, num) {
+    const SIZE = { M: 2, L: 2, T: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, A: 7, Z: 0 }, out = [];
+    for (const [i, [, c, l]] of [...p.matchAll(/([a-z])([^a-z]*(?:e[-+]?\d[^a-z]*)*)/gi)].entries()) {
+      const C1 = c.toUpperCase(), n = SIZE[C1], v = (l.match(/[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi) || []).map(Number); if (n === undefined || (n ? !v.length || v.length % n : v.length) || (C1 === 'A' && v.some((q, j) => [3, 4].includes(j % 7) && q !== 0 && q !== 1))) return null;
+      out.push(c + v.map((q, j) => c !== C1 && !(i === 0 && j < 2) ? q : c === 'H' ? num(q + dx) : c === 'V' ? num(q + dy) : c === 'A' && j % 7 < 5 ? q : num(q + ((c === 'A' ? j % 7 - 5 : j) % 2 ? dy : dx))).join(' '));
+    }
+    return out.length ? out.join(' ') : null;
+  }
+  function moveShape(t, i, dx, dy) {
+    const d = svgDoc(t), e = svgParts(d)[i], num = v => +v.toFixed(2), a = n => e.getAttribute(n), up = []; for (let q = e; q && q !== d.documentElement; q = q.parentNode) up.push(q);
+    const plain = !up.some(q => q.hasAttribute('transform')) && ![...e.attributes].some(q => /url\(|transform/.test(q.value)) && !d.querySelector('style');
+    const at = { circle: ['cx', 'cy'], ellipse: ['cx', 'cy'], rect: ['x', 'y'], image: ['x', 'y'], use: ['x', 'y'], line: ['x1', 'y1', 'x2', 'y2'] }[e.localName];
+    if (plain && at && at.every(n => !a(n) || Number.isFinite(Number(a(n))))) at.forEach((n, j) => e.setAttribute(n, num(Number(a(n) || 0) + (j % 2 ? dy : dx))));
+    else if (plain && /^poly/.test(e.localName)) e.setAttribute('points', (a('points') || '').trim().split(/[\s,]+/).map((v, j) => num(+v + (j % 2 ? dy : dx))).reduce((l, v, j) => l + (j ? j % 2 ? ',' : ' ' : '') + v, ''));
+    else {
+      const p = plain && e.localName === 'path' && movedPath(a('d') || '', dx, dy, num); if (p) e.setAttribute('d', p);
+      else { // moved as a whole, also when a group around it is turned or made larger
+        const own = q => q.transform?.baseVal.consolidate()?.matrix || d.documentElement.createSVGMatrix(); let out = d.documentElement.createSVGMatrix(); for (const q of up.slice(1)) out = own(q).multiply(out);
+        let m; try { m = out.inverse().translate(0, 0).multiply(d.documentElement.createSVGMatrix().translate(dx, dy)).multiply(out).multiply(own(e)); } catch { return ''; }
+        e.setAttribute('transform', m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 ? `translate(${num(m.e)} ${num(m.f)})` : `matrix(${[m.a, m.b, m.c, m.d, m.e, m.f].map(v => +v.toFixed(4)).join(' ')})`);
+      }
+    }
+    return svgDone(d);
+  }
+  /* ---- earlier versions of an icon, kept in the project next to it ---- */
+  const LOG_MOST = 15;
+  const safeLog = l => !isObj(l) ? {} : Object.fromEntries(Object.entries(l).filter(([k, v]) => !(k in Object.prototype) && Array.isArray(v)).map(([k, v]) => [k, v.filter(e => isObj(e) && Number.isFinite(e.at) && typeof e.svg === 'string' && e.svg.length < 1e5 && !readSvg(e.svg).wrong).slice(0, LOG_MOST).map(e => {
+    const m = e.made, ok = isObj(m) && Object.hasOwn(Parts.FRAMES, m.frame) && Object.hasOwn(Parts.SYMBOLS, m.symbol) && /^#[0-9a-f]{6}$/i.test(m.color);
+    return { at: e.at, svg: e.svg, ...(ok ? { made: { frame: m.frame, symbol: m.symbol, color: m.color } } : {}), ...(e.off === true ? { off: true } : {}) };
+  })]));
   const pen = { tool: 'pen', color: '#FFFFFF', size: 4, filled: false, mirror: false, snap: false }; // stays as it was for the next icon
   function iconDialog(d0, x0, n) {
     lookAt = 'map'; const uid = x0.uid, main = h('div.iconpick'), now = () => { const x = P.parts.find(y => y.uid === uid); return [x.data, x]; }, first = undo[undo.length - 1]; let back = 0;
+    /* What the icon is now, as an entry for the earlier versions. Nothing when it is the game's own. */
+    const entry = () => { const [d, x] = now(), url = P.pics?.[Parts.picKey(x, 'map-' + n)], mine = Parts.ownIcon(d, n), plan = Parts.iconPlan(d, n); return url ? { svg: svgText(url) } : mine ? { svg: Parts.madeIcon(plan), made: { ...plan } } : null; };
+    const state = () => JSON.stringify([now()[0].ownIcons || 0, Object.entries(P.pics || {}).filter(([k]) => k.startsWith(uid + ':map-')).sort()]), logKey = uid + ':' + n, atOpen = { state: state(), entry: entry(), pics: P.pics, own: now()[0].ownIcons && clone(now()[0].ownIcons) };
+    const keep = (e, off) => { if (!e || e.svg.length >= 1e5) return; const l = P.iconLog?.[logKey] || []; if (l[0]?.svg === e.svg) return; P.iconLog = { ...P.iconLog, [logKey]: [{ at: Date.now(), ...e, ...(off ? { off: true } : {}) }, ...l.filter(v => v.svg !== e.svg)].slice(0, LOG_MOST) }; changed(); };
+    let closed = false;
+    const finish = cancel => {
+      if (closed) return; closed = true; if (state() === atOpen.state) return;
+      const e = entry(); keep(atOpen.entry); if (e?.svg !== atOpen.entry?.svg) keep(e, cancel); if (!cancel) return;
+      edit(() => { const [d] = now(); if (atOpen.pics) P.pics = atOpen.pics; else delete P.pics; if (atOpen.own) d.ownIcons = atOpen.own; else delete d.ownIcons; }); toast(`${iconName(n)} is as it was before.${e ? ' What you made is under Earlier versions in the icon editor.' : ''}`);
+    };
+    const putBack = v => { edit(() => { const [d, x] = now(); dropPic(x, n); if (v.made) d.ownIcons = { ...d.ownIcons, [n]: { ...v.made } }; else P.pics = { ...P.pics, [Parts.picKey(x, 'map-' + n)]: svgData(v.svg) }; }); draw(); };
     const put = (v, o) => { edit(() => { const [d, x] = now(); dropPic(x, n); d.ownIcons = { ...d.ownIcons, [n]: { ...Parts.ownIcon(d, n), ...v } }; }, o); draw(); };
     /* The same picture as code. Only code that works is kept, and the drawing follows while you type. */
     const say = wrong => { problem.textContent = wrong ? wrong + ' Until this is fixed, your mod keeps the last version that worked.' : ''; code.setAttribute('aria-invalid', String(!!wrong)); stage.classList.toggle('old', !!wrong); };
@@ -278,25 +325,31 @@
     /* ---- drawing ---- */
     const view = () => { const v = (/viewBox\s*=\s*["']([^"']+)/.exec(code.value)?.[1] || '0 0 64 64').trim().split(/[\s,]+/).map(Number), m = Math.max(v[2], v[3]); return { w: v[2], h: v[3], m, x: v[0] + (v[2] - m) / 2, y: v[1] + (v[3] - m) / 2, k: m / 64 }; };
     const img = h('img', { alt: 'Your icon' }), sketch = svgEl('svg', { 'aria-hidden': 'true' }), where = h('span'), tip = h('p.hint'), size = () => { const v = view(); where.textContent = `${v.w} wide, ${v.h} high`; };
-    let pts = null, busy = false;
-    const point = e => { const b = stage.getBoundingClientRect(), v = view(), to = q => pen.snap && !['pen', 'fill', 'erase'].includes(pen.tool) ? Math.round(q / (4 * v.k)) * 4 * v.k : q; return [to((e.clientX - b.x) / b.width * v.m) + v.x, to((e.clientY - b.y) / b.height * v.m) + v.y]; };
+    let pts = null, busy = false, held = null;
+    const point = e => { const b = stage.getBoundingClientRect(), v = view(), to = q => pen.snap && !['pen', 'fill', 'move', 'erase'].includes(pen.tool) ? Math.round(q / (4 * v.k)) * 4 * v.k : q; return [to((e.clientX - b.x) / b.width * v.m) + v.x, to((e.clientY - b.y) / b.height * v.m) + v.y]; };
     const shapes = () => { const v = view(), one = drawnShape(pen.tool, pts, pen, v.k), c = 2 * v.x + v.m; return one ? [one, ...(pen.mirror ? [drawnShape(pen.tool, pts.map(([x, y]) => [c - x, y]), pen, v.k)] : [])] : []; };
-    const stop = () => { pts = null; sketch.replaceChildren(); };
+    const stop = () => { pts = held = null; sketch.replaceChildren(); stage.classList.remove('held'); };
+    /* Dragging: the picture follows the pointer, and the code changes when it is let go. */
+    const carried = q => { const g = 4 * view().k, [dx, dy] = [0, 1].map(j => { const v = q.to[j] - q.from[j]; return pen.snap ? Math.round(v / g) * g : v; }); return Math.hypot(dx, dy) < .3 * view().k ? '' : moveShape(q.was, q.shape, dx, dy); };
+    const follow = q => { if (!q.wait) q.wait = requestAnimationFrame(() => { q.wait = 0; if (held === q && q.shape >= 0) img.src = svgData(carried(q) || readSvg(q.was).svg); }); };
+    const letGo = q => { const t = q.shape >= 0 && code.value === q.was && carried(q); stop(); if (t) whole(t); else draw(true); };
     const stage = h('div.codegrid', { onpointerdown: async e => {
       if (e.button || !e.isPrimary || busy) return; e.preventDefault();
       if (readSvg(code.value).wrong) return toast('The code has a mistake in it. Fix it first, or press Undo.', true);
       if (pen.tool === 'fill' || pen.tool === 'erase') { busy = true; try { const was = code.value, t = await changeAt(was, ...point(e), view().k, pen.tool === 'fill' && pen.color); if (t && code.value === was) whole(t); else if (!t && pen.tool === 'fill') toast('There is no shape here to fill. Click inside a shape or on a line.'); } finally { busy = false; } return; }
-      stage.setPointerCapture(e.pointerId); pts = [point(e)]; stage.onpointermove(e);
+      stage.setPointerCapture(e.pointerId);
+      if (pen.tool === 'move') { const at = point(e), q = held = { from: at, to: at, was: code.value, shape: -1 }; q.shape = await shapeAt(q.was, ...at, view().k); if (held !== q) return; stage.classList.toggle('held', q.shape >= 0); if (q.up) letGo(q); else follow(q); return; }
+      pts = [point(e)]; stage.onpointermove(e);
     }, onpointermove: e => {
-      const q = point(e); where.textContent = `x ${Math.round(q[0])}, y ${Math.round(q[1])}`; if (!pts) return;
+      const q = point(e); where.textContent = `x ${Math.round(q[0])}, y ${Math.round(q[1])}`; if (held && !held.up) { held.to = q; follow(held); } if (!pts) return;
       if (pen.tool === 'pen') pts.push(...(e.type === 'pointermove' && e.getCoalescedEvents?.().length ? e.getCoalescedEvents().map(point) : [q])); else pts = [pts[0], q];
       const v = view(); sketch.setAttribute('viewBox', `${v.x} ${v.y} ${v.m} ${v.m}`);
       sketch.replaceChildren(...shapes().map(t => { const [, tag, l] = /^<(\w+) (.*)\/>$/.exec(t); return svgEl(tag, Object.fromEntries([...l.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]))); }));
-    }, onpointerup: () => { if (!pts) return; const l = shapes(); stop(); if (l.length) add(l); }, onpointercancel: stop, onpointerleave: () => pts || size() }, img, sketch);
+    }, onpointerup: () => { if (held) { held.up = true; if (held.shape >= 0) letGo(held); return; } if (!pts) return; const l = shapes(); stop(); if (l.length) add(l); }, onpointercancel: () => { stop(); draw(true); }, onpointerleave: () => pts || held || size() }, img, sketch);
     const step = (from, to, by) => { if (by > 0 ? undo[undo.length - 1] === first : !(back && redo.length)) return; back += by; travel(from(), to()); stop(); draw(); };
     const undoB = h('button', { 'data-k': 'icon.undo', title: 'Undo (Ctrl+Z)', onclick: () => step(() => undo, () => redo, 1) }, 'Undo'), redoB = h('button', { 'data-k': 'icon.redo', title: 'Redo (Ctrl+Y)', onclick: () => step(() => redo, () => undo, -1) }, 'Redo');
     const tools = h('div.pentools', { role: 'group', 'aria-label': 'Drawing tools' }, Object.entries(PEN_TOOLS).map(([k, [name]]) => h('button', { 'data-k': 'icon.tool.' + k, onclick: () => { pen.tool = k; hold(); } }, name)));
-    const hold = () => { for (const b of tools.children) b.setAttribute('aria-pressed', String(b.dataset.k === 'icon.tool.' + pen.tool)); tip.textContent = PEN_TOOLS[pen.tool][1]; stage.classList.toggle('erase', pen.tool === 'fill' || pen.tool === 'erase'); };
+    const hold = () => { for (const b of tools.children) b.setAttribute('aria-pressed', String(b.dataset.k === 'icon.tool.' + pen.tool)); tip.textContent = PEN_TOOLS[pen.tool][1]; stage.classList.toggle('move', pen.tool === 'move'); stage.classList.toggle('erase', pen.tool === 'fill' || pen.tool === 'erase'); };
     const tick = (k, name) => h('label.pentick', null, h('input', { type: 'checkbox', 'data-k': 'icon.pen.' + k, checked: pen[k], onchange: e => { pen[k] = e.target.checked; } }), name);
     const thick = h('span', null, String(pen.size)), white = Parts.inGame(n, '#ffffff'), tint = svgEl('svg', { width: 0, height: 0, 'aria-hidden': 'true', style: 'position:absolute' }), filter = svgEl('filter', { id: 'icontint', 'color-interpolation-filters': 'sRGB' });
     filter.append(svgEl('feColorMatrix', { values: [0, 1, 2].map(i => [0, 1, 2, 3, 4].map(j => i === j ? (parseInt(white.slice(1 + i * 2, 3 + i * 2), 16) / 255).toFixed(3) : 0).join(' ')).join(' ') + ' 0 0 0 1 0' })); tint.append(filter);
@@ -305,7 +358,7 @@
       h('div', null, h('div.drawing', null, h('div', null, stage, h('p.hint.where', null, where)),
         h('div.pencase', null, h('div.lbl', null, 'Draw'), tools, tip,
           h('div.two', null, lab('Color', h('input.swatch', { type: 'color', 'data-k': 'icon.pen.color', value: pen.color, oninput: e => { pen.color = e.target.value.toUpperCase(); } })), h('label.f', null, h('span', null, 'Thickness: ', thick), h('input', { type: 'range', min: 1, max: 14, 'data-k': 'icon.pen.size', value: pen.size, oninput: e => { pen.size = +e.target.value; thick.textContent = pen.size; } }))),
-          tick('filled', 'Filled'), tick('mirror', 'Mirror left and right'), tick('snap', 'Snap shapes to the grid'),
+          tick('filled', 'Filled'), tick('mirror', 'Mirror left and right'), tick('snap', 'Snap shapes and moves to the grid'),
           h('div.row', null, undoB, redoB, h('button', { 'data-k': 'icon.empty', onclick: () => whole(EMPTY_SVG) }, 'Start empty')),
           h('div.lbl', null, 'On the map'), h('div.row.nw.onmap', null, tint, h('span.disc.small', null, small[0]), h('span.disc.tiny', null, small[1]), h('p.hint', null, 'ORION mixes in a color of its own, which is shown here.')))),
         h('details.more', { id: 'iconcode', open: innerWidth > 800 ? '' : null }, h('summary', { 'data-k': 'icon.codeopen' }, 'SVG code'),
@@ -321,11 +374,12 @@
         h('div.lbl', { id: 'iconsym' }, 'Symbol: ' + (url ? 'your own drawing' : Parts.SYMBOLS[plan.symbol][0])), h('div.symlist', { role: 'group', 'aria-labelledby': 'iconsym', tabindex: 0 }, Object.entries(Parts.SYMBOL_GROUPS).map(([g, l], i) => h('div', { role: 'group', 'aria-labelledby': 'symgroup' + i }, h('div.symgroup', { id: 'symgroup' + i }, g), h('div.symbols', null, l.map(k => h('button', { 'data-k': 'icon.sym.' + k, title: Parts.SYMBOLS[k][0], 'aria-label': Parts.SYMBOLS[k][0], 'aria-pressed': String(!url && plan.symbol === k), onclick: () => put({ symbol: k }) }, k === 'empty' ? h('span', null, 'Nothing') : h('img', { src: svgUrl(Parts.madeIcon({ frame: 'none', symbol: k, color: '#e3ecf5' })), alt: '' }))))))),
         h('div.row', { style: 'margin-top:14px' }, h('button', { 'data-k': 'icon.file', onclick: () => pickSvg(v => { edit(() => { const [, y] = now(); P.pics = { ...P.pics, [Parts.picKey(y, 'map-' + n)]: v }; }); draw(); }) }, 'Use an SVG file…'), h('button', { 'data-k': 'icon.save', title: 'Puts this icon in your downloads', onclick: () => { download(n + '.svg', new Blob([url ? svgText(url) : Parts.madeIcon(plan)], { type: 'image/svg+xml' })); toast(`${n}.svg sent to your downloads`); } }, 'Save to computer'), url || mine ? h('button', { 'data-k': 'icon.reset', onclick: () => { const [e, y] = now(); clearIcon(e, y, n); draw(); } }, 'Remove my icon') : null),
         url || mine ? h('label.f', { style: 'margin-top:12px' }, h('span', null, 'Also use this icon for'), h('select', { 'data-k': 'icon.copy', onchange: e => { const to = e.target.value; if (!to) return; edit(() => { const [d, y] = now(); dropPic(y, to); if (url) P.pics = { ...P.pics, [Parts.picKey(y, 'map-' + to)]: url }; else d.ownIcons = { ...d.ownIcons, [to]: { ...plan } }; }); draw(); toast(`${iconName(to)} has this icon now`); } }, h('option', { value: '' }, 'Choose a ship, station or planet…'), Object.entries(ICON_GROUPS).map(([g, l]) => h('optgroup', { label: g }, l.filter(m => m !== n).map(m => h('option', { value: m }, iconName(m))))))) : null,
-        h('p.hint', { style: 'margin:8px 0 0' }, 'For a file: a square SVG on a transparent background. Simple shapes work best.')].filter(Boolean));
+        P.iconLog?.[logKey]?.length ? [h('div.lbl', { id: 'iconold', style: 'margin-top:14px' }, 'Earlier versions'), h('div.oldicons', { role: 'group', 'aria-labelledby': 'iconold' }, P.iconLog[logKey].map((v, i) => { const time = ago(v.at) + (v.off ? ', cancelled' : ''); return h('button', { 'data-k': 'icon.old.' + i, 'aria-label': 'Use the version from ' + time, title: 'Use the version from ' + time, onclick: () => putBack(v) }, h('img', { src: svgUrl(v.svg), alt: '' }), h('small', null, ago(v.at)), v.off ? h('small', null, 'cancelled') : null); }))] : null,
+        h('p.hint', { style: 'margin:8px 0 0' }, 'For a file: a square SVG on a transparent background. Simple shapes work best.')].flat().filter(Boolean));
       const list = box.querySelector('.symlist'); if (top != null) list.scrollTop = top;
       if (key && !typed) box.querySelector(`[data-k="${key}"]`)?.focus({ preventScroll: true });
     };
-    hold(); draw(); const w = dialog('Icon editor: ' + iconName(n).toLowerCase(), box, [h('button.primary', { onclick: () => w.close() }, 'Done')]); w.classList.add('wide');
+    hold(); draw(); const w = dialog('Icon editor: ' + iconName(n).toLowerCase(), box, [h('button', { 'data-k': 'icon.cancel', title: 'Puts back what you had when you opened this', onclick: () => { finish(true); w.close(); } }, 'Cancel'), h('button.primary', { onclick: () => { finish(); w.close(); } }, 'Done')]); w.classList.add('wide'); w.addEventListener('close', () => finish());
     // Start at the symbol that is in use.
     const list = box.querySelector('.symlist'), on = list.querySelector('[aria-pressed=true]'); if (on) list.scrollTop += on.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + 12;
   }

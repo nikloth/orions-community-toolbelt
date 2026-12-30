@@ -56,7 +56,7 @@
   const dropMany = () => { many = new Set(); manyEv = new Set(); };
   const validate = p => [...C.validate(p), ...Parts.validate(p)];
   const curEv = () => P && P.events.find(e => e.uid === sel.uid);
-  const freeze = () => { const { preview, pics, extra, wins, seen, ...rest } = P; return { json: JSON.stringify(rest), preview, pics, extra, wins, sel: { ...sel } }; };
+  const freeze = () => { const { preview, pics, extra, wins, seen, iconLog, ...rest } = P; return { json: JSON.stringify(rest), preview, pics, extra, wins, sel: { ...sel } }; };
 
   /* Every change goes through here. key groups typing into one undo step. */
   function edit(fn, { key = null, light = false } = {}) {
@@ -75,7 +75,7 @@
   function travel(from, to) {
     if (!from.length) return;
     to.push(freeze()); const s = from.pop(), rev = P.rev, seen = s.seen || P.seen; if (s.seen) to[to.length - 1].seen = P.seen;
-    P = { ...JSON.parse(s.json), preview: s.preview, ...(s.pics ? { pics: s.pics } : {}), ...(s.extra ? { extra: s.extra } : {}), ...(s.wins ? { wins: s.wins } : {}), ...(seen ? { seen } : {}), rev, sent: P.sent }; keepSentIds(); sel = s.sel; lastKey = null; dropMany(); changed(); render();
+    P = { ...JSON.parse(s.json), preview: s.preview, ...(s.pics ? { pics: s.pics } : {}), ...(s.extra ? { extra: s.extra } : {}), ...(s.wins ? { wins: s.wins } : {}), ...(seen ? { seen } : {}), ...(P.iconLog ? { iconLog: P.iconLog } : {}), rev, sent: P.sent }; keepSentIds(); sel = s.sel; lastKey = null; dropMany(); changed(); render();
   }
   function status(t, bad) { saveState = t; saveBad = !!bad; const e = $('#top .status'); if (e) { e.textContent = statusText(); e.classList.toggle('bad', saveBad); } }
   const ago = t => new Date(t).toDateString() === new Date().toDateString() ? clock(t) : when(t);
@@ -209,7 +209,7 @@
       const start = first.value; setMode(gu.checked ? 'guided' : 'sandbox');
       const n = name.value.trim() || 'My mod', a = author.value.trim() || 'Your name';
       try { localStorage.setItem('orion-author', author.value.trim()); } catch {}
-      ids.remember();
+      ids.remember(); folderOffered();
       const pre = ids.make(), folder = C.slug(n, 'my_mod').replace(/_/g, '-');
       const p = blankProject(n, a, pre, folder);
       d.close(); openProject(p, false).then(() => start === 'event' ? newEvent() : start && newPart(start, true));
@@ -218,6 +218,7 @@
       h('label.f', null, h('span', null, 'Author'), author),
       lab('Start with', first, h('p.hint', null, 'You can add the others later.')),
       h('div', { role: 'radiogroup', 'aria-label': 'How to start', style: 'margin-bottom:12px' }, opt(gu, 'Guided', 'Shows you what to do next, for whatever you make.'), opt(sa, 'Sandbox', 'Start right away with the whole tool.'), h('p.hint', null, 'You can switch at the top at any time.')),
+      folderOffer(),
       h('details.more', { open: wantsCode() || idStart() !== 'mod' ? '' : null }, h('summary', null, 'Ids, for advanced modders'), h('p.hint', { style: 'margin:0 0 10px' }, 'The game tells mods apart by these. The suggestion works, so you can leave this as it is.'), ids.el)),
       [h('button', { onclick: () => d.close() }, 'Cancel'), h('button.primary', { onclick: go }, 'Create mod')]);
     name.oninput = author.oninput = ids.draw;
@@ -246,7 +247,7 @@
   async function openProject(p, stored) {
     if (saveT) await autosave();
     if (stored) await adoptNewEvents(p).catch(() => {});
-    if (p.pics) p.pics = Object.fromEntries(Object.entries(p.pics).filter(([k]) => Parts.list(p).some(x => k.startsWith(x.uid + ':')))); // pictures of deleted parts
+    for (const l of ['pics', 'iconLog']) if (p[l]) p[l] = Object.fromEntries(Object.entries(p[l]).filter(([k]) => Parts.list(p).some(x => k.startsWith(x.uid + ':')))); // pictures of deleted parts
     const back = !!p.binned, onDisk = stored && db ? await tx('handles', 'readonly', o => o.get('file:' + p.id)).catch(() => null) : null; delete p.binned;
     if (toWrite.size) writeFolder();
     P = p; if (!stored) P.rev = 0;
@@ -322,7 +323,7 @@
       h('table.tbl', null, list.map((s, i) => h('tr', null,
         h('td', null, h('b', null, s.label), h('div.hint', null, `${when(s.time)} · ${contents(s.data)}`), h('div.hint', null, list[i + 1] ? (changesFrom(list[i + 1].data, s.data) || 'Nothing new') + ' since the one before' : 'The oldest one')),
         h('td.acts', null,
-          h('button', { onclick: async () => { d.close(); await snapshot('Before restore', false); edit(() => { const rev = P.rev; P = { ...clone(s.data), rev, sent: P.sent, seen: P.seen }; keepSentIds(); if (!curEv()) selectFirst(); }); toast('Backup restored.', false, true); } }, 'Restore'), ' ',
+          h('button', { onclick: async () => { d.close(); await snapshot('Before restore', false); edit(() => { const rev = P.rev; P = { ...clone(s.data), rev, sent: P.sent, seen: P.seen, ...(P.iconLog ? { iconLog: P.iconLog } : {}) }; keepSentIds(); if (!curEv()) selectFirst(); }); toast('Backup restored.', false, true); } }, 'Restore'), ' ',
           h('button', { onclick: () => { d.close(); insideDialog(s); } }, 'Look inside'), ' ',
           h('button', { onclick: () => download(`${safeName(P.folder)}-${new Date(s.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.orion-project.json`, new Blob([projectText(s.data)])) }, 'Download'), ' ',
           h('button.x', { title: 'Delete backup', 'aria-label': 'Delete backup', onclick: async () => { await tx('snaps', 'readwrite', o => o.delete(s.id)); d.close(); backupsDialog(); } }, '✕')))))),
@@ -454,6 +455,7 @@
       if (why) out.push(`${slot}: ${why}`); return !why;
     }));
     if (p.extra) p.extra = Object.fromEntries(Object.entries(p.extra).filter(([n, b]) => { const d = typeof b === 'string' && raw(b), why = d ? C.badFile(n, d) : 'cannot be read'; if (why) out.push(`${n}: ${why}`); return !why; }));
+    if (p.iconLog !== undefined) p.iconLog = safeLog(p.iconLog);
     if (p.seen !== undefined) p.seen = isObj(p.seen) ? Object.fromEntries(Object.entries(p.seen).filter(([k, v]) => !(k in Object.prototype) && Array.isArray(v)).map(([k, v]) => [k, v.filter(q => typeof q === 'string' && q.length < 20).slice(-60)])) : {};
     // Names that JavaScript uses itself would break the page.
     const own = o => { for (const k of Object.keys(o)) if (k in Object.prototype) delete o[k]; };

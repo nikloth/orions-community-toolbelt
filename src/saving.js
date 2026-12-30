@@ -138,6 +138,15 @@
   let riskFrom = 0; const RISK_AFTER = 20 * 6e4;
   const later = () => { try { return Number(localStorage.getItem('orion-later')) || 0; } catch { return 0; } };
   const atRisk = () => !!P && !!db && folderState !== 'on' && fileDirty && !!riskFrom && Date.now() - riskFrom > RISK_AFTER && Date.now() > later();
+  /* Offers the folder once, in the window for a new mod. It can be left alone, and then it does not come back. */
+  const folderOffered = () => { try { localStorage.setItem('orion-folder-offer', '1'); } catch {} };
+  function folderOffer() {
+    let seen = false; try { seen = !!localStorage.getItem('orion-folder-offer'); } catch {}
+    if (!canFolder() || folder || seen) return null;
+    const box = h('div.folderbox', { style: 'margin:0 0 12px' }), draw = () => box.replaceChildren(...(folderState === 'on' ? [h('b', null, 'Your mods are kept safe'), h('p.hint', { style: 'margin:4px 0 0' }, `Copies go to the folder “${folder.name}” while you work.`)]
+      : [h('b', null, 'Keep your mods safe (optional)'), h('p.hint', null, 'Your mods are saved in this browser, and clearing its data removes them. Choose a folder on your computer, and copies are kept there while you work. You can also do this later under Backups.'), h('button', { 'data-k': 'offer.folder', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await pickFolder(); } finally { b.disabled = false; } draw(); (box.querySelector('button') || box.closest('dialog')?.querySelector('.foot .primary'))?.focus(); } }, 'Choose a folder…')]));
+    draw(); return box;
+  }
   const riskBar = () => !P ? null : folderState === 'paused' || folderState === 'bad' ? h('div.risk', null, h('span', null, folderState === 'paused' ? 'The backup folder is paused. The browser needs your permission again.' : folderWhy), h('button', { 'data-k': 'risk.go', onclick: folderState === 'paused' ? resumeFolder : backupsDialog }, folderState === 'paused' ? 'Turn on again' : 'Open Backups'))
     : atRisk() ? h('div.risk', null, h('span', null, fileAt ? 'Your newest changes are only in this browser.' : 'This mod is only in this browser. If its data is cleared, the mod is gone.'), canFolder() ? h('button', { 'data-k': 'risk.go', onclick: pickFolder }, 'Choose a backup folder…') : null, h('button', { 'data-k': 'risk.save', onclick: () => saveFile(false).then(renderTop) }, 'Save file'), h('button', { 'data-k': 'risk.later', onclick: () => { try { localStorage.setItem('orion-later', Date.now() + DAY); } catch {} renderTop(); } }, 'Not today')) : null;
   setInterval(() => { if (atRisk() && !document.querySelector('.risk') && !document.querySelector('dialog')) renderTop(); }, 30e3);
