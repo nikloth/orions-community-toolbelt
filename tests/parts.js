@@ -357,6 +357,11 @@ const { C, Parts, Techs, Blueprints, Whole } = new Function(src('core.js') + src
       await k('p.icons').check(); z = await icons(); assert.equal(Object.keys(z).length, 9); assert.match(z['science-ship.svg'], /#FFCC00/, 'yours wins');
       await k('p.icon.science-ship').click(); await k('icon.reset').click(); await t.btn('Done').click(); assert.match((await icons())['science-ship.svg'], /#A0FFB0/); assert.equal(await t.red(), 0);
     }),
+    ok('the box Needs you is above the alerts, and the map shows its own title and color', async (p, t) => {
+      await t.mod('Tray', 'interface'); await t.tab('bars'); const k = q => p.locator(`[data-k="${q}"]`), at = q => p.locator('#lookscreen ' + q).boundingBox(), jump = p.getByText('moves the alerts to the upper left itself'); await k('p.alerts.at').selectOption('corner'); await jump.waitFor(); await k('p.alerts.at').selectOption('game'); assert.equal(await jump.count(), 0);
+      const n = await at('.alerts.needs'), a = await at('.alerts:not(.needs)'); assert.ok(Math.abs(n.x - a.x) < 2 && a.y > n.y + n.height && a.y - n.y - n.height < 8, JSON.stringify([n, a])); await k('p.needs.at').selectOption('alerts'); assert.deepEqual(await at('.alerts.needs'), n);
+      await k('p.needs.more').click(); await p.getByLabel('Part of the window').selectOption('story_tray_title'); await k('look.f.Text').fill('DECISIONS'); await k('look.f.TextColor').fill('#ffc857'); await k('look.f.TextColor').press('Tab'); await k('look.map').click(); const b = p.locator('#lookscreen .needs b'); assert.equal(await b.innerText(), 'DECISIONS'); assert.equal(await b.evaluate(e => getComputedStyle(e).color), 'rgb(255, 200, 87)'); await t.shot('tray'); assert.equal(await t.red(), 0);
+    }),
     ok('things in the preview can be selected, deleted and duplicated', async (p, t) => {
       await p.setViewportSize({ width: 1900, height: 900 }); await t.mod('Pick', 'interface'); const st = p.locator('#lookscreen'), bar = p.locator('#lookpick'), own = st.locator('.ce.own'); await t.btn('+ Panel').click(); await own.waitFor();
       await st.locator('[data-mi=button_multiplayer]').click(); assert.match(await bar.innerText(), /Selected: Multiplayer/); await p.keyboard.press('Delete'); await st.locator('[data-mi=button_multiplayer]').waitFor({ state: 'detached' });
