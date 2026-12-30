@@ -13,7 +13,7 @@ const shots = process.argv[2];
       choose: async (click, f) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), click()]); await c.setFiles(f); },
       open: f => me.choose(() => btn('Open project or ZIP').click(), f),
       mix: async f => { await btn('Import').click(); await me.choose(() => btn('Combine with a teammate', false).click(), f); await dlg.getByRole('heading', { name: 'Combine with a teammate' }).waitFor(); },
-      part: k => p.locator(`section[data-mix="${k}"]`), go: async () => { await p.locator('[data-k="mix.go"]').click(); await dlg.waitFor({ state: 'detached' }); },
+      part: k => p.locator(`section[data-mix="${k}"]`), go: async () => { await p.locator('[data-k="mix.go"]').click(); await dlg.waitFor({ state: 'detached' }); await p.getByText(/^(Combined \d|Your mod stays as it is|Another mod was opened)/).last().waitFor(); },
       title: async (from, to) => { await p.locator('#side').getByText(from, { exact: true }).first().click(); await p.locator('.node.start, .node').nth(1).click(); const t = p.locator('#panel [data-k="title"], #panel input').first(); await t.fill(to); } };
     return me;
   };
