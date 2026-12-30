@@ -216,34 +216,116 @@
   const iconName = n => n[0].toUpperCase() + n.slice(1).replace(/-/g, ' ');
   const dropPic = (x, n) => { const { [Parts.picKey(x, 'map-' + n)]: _, ...rest } = P.pics || {}; P.pics = rest; };
   const clearIcon = (d, x, n) => edit(() => { dropPic(x, n); if (d.ownIcons) { const { [n]: _, ...rest } = d.ownIcons; if (Object.keys(rest).length) d.ownIcons = rest; else delete d.ownIcons; } });
+  /* ---- the icon editor: a window of its own with a drawing, the choices and the code of one icon ---- */
+  const svgEl = (tag, o) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(o)) e.setAttribute(k, v); return e; };
+  const EMPTY_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n</svg>';
+  const PEN_TOOLS = { pen: ['Pen', 'Hold and draw. Click once for a dot.'], line: ['Line', 'Hold where the line starts and let go where it ends.'], box: ['Box', 'Hold in one corner and let go in the other.'], circle: ['Circle', 'Hold in one corner and let go in the other.'], fill: ['Fill', 'Click inside a shape to fill it, or on a line to color the line.'], erase: ['Eraser', 'Click a shape to take it away.'] };
+  const SVG_SHAPES = 'path,rect,circle,ellipse,line,polyline,polygon,text,image,use';
+  /* Leaves out the points of a hand-drawn line that change little, so the code stays short. */
+  function fewer(p, most) {
+    if (p.length < 3) return p;
+    const [a, b] = [p[0], p[p.length - 1]], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy); let far = 0, at = 0;
+    for (let i = 1; i < p.length - 1; i++) { const v = len ? Math.abs((p[i][0] - a[0]) * dy - (p[i][1] - a[1]) * dx) / len : Math.hypot(p[i][0] - a[0], p[i][1] - a[1]); if (v > far) { far = v; at = i; } }
+    return far > most ? [...fewer(p.slice(0, at + 1), most).slice(0, -1), ...fewer(p.slice(at), most)] : [a, b];
+  }
+  /* A soft line through the points. Sharp corners stay sharp. */
+  function softLine(p, num) {
+    const dir = i => { const a = p[i - 1], b = p[i], c = p[i + 1]; if (!a || !c) return [0, 0]; const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]], l = Math.hypot(...u) * Math.hypot(...v); if (!l || (u[0] * v[0] + u[1] * v[1]) / l < .2) return [0, 0]; const t = [c[0] - a[0], c[1] - a[1]], m = Math.hypot(...t); return [t[0] / m, t[1] / m]; };
+    return `M${num(p[0][0])} ${num(p[0][1])}` + p.slice(1).map((b, i) => { const a = p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]) / 3, s = dir(i), e = dir(i + 1); return s[0] || s[1] || e[0] || e[1] ? ` C${[a[0] + s[0] * l, a[1] + s[1] * l, b[0] - e[0] * l, b[1] - e[1] * l, ...b].map(num).join(' ')}` : ` L${num(b[0])} ${num(b[1])}`; }).join('');
+  }
+  /* What was drawn, as one line of SVG. An empty text when it is too small to see. */
+  function drawnShape(tool, pts, { color, size, filled }, k) {
+    const num = v => String(+v.toFixed(k < .6 ? 2 : k > 4 ? 0 : 1)), w = num(size * k), a = pts[0], b = pts[pts.length - 1], tiny = pts.every(q => Math.hypot(q[0] - a[0], q[1] - a[1]) < .8 * k);
+    const look = filled && tool !== 'line' ? `fill="${color}"` : `fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`;
+    if (tiny) return tool === 'pen' ? `<circle cx="${num(a[0])}" cy="${num(a[1])}" r="${num(size * k / 2)}" fill="${color}"/>` : '';
+    if (tool === 'pen') return `<path d="${softLine(fewer(pts, .45 * k), num)}${filled ? ' Z' : ''}" ${look}/>`;
+    if (tool === 'line') return `<line x1="${num(a[0])}" y1="${num(a[1])}" x2="${num(b[0])}" y2="${num(b[1])}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`;
+    const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]), W = Math.abs(a[0] - b[0]), H = Math.abs(a[1] - b[1]);
+    if (tool === 'box') return `<rect x="${num(x)}" y="${num(y)}" width="${num(W)}" height="${num(H)}" ${look}/>`;
+    return num(W) === num(H) ? `<circle cx="${num(x + W / 2)}" cy="${num(y + H / 2)}" r="${num(W / 2)}" ${look}/>` : `<ellipse cx="${num(x + W / 2)}" cy="${num(y + H / 2)}" rx="${num(W / 2)}" ry="${num(H / 2)}" ${look}/>`;
+  }
+  /* Finds the top shape at a point and changes it: the eraser takes it away, the bucket colors it. Each shape is painted alone on a tiny picture to see if it is there, so the code itself never becomes part of the page. */
+  async function changeAt(t, x, y, k, color) {
+    const read = () => new DOMParser().parseFromString(readSvg(t).svg, 'image/svg+xml'), shapes = d => [...d.querySelectorAll(SVG_SHAPES)].filter(e => !e.closest('defs,clipPath,mask,symbol,pattern,marker'));
+    const c = h('canvas', { width: 9, height: 9 }), g = c.getContext('2d', { willReadFrequently: true });
+    const set = (e, o) => { for (const [a, v] of Object.entries(o)) { e.style.removeProperty(a); if (v == null) e.removeAttribute(a); else if (e.ownerDocument.querySelector('style')) e.style.setProperty(a, v); else e.setAttribute(a, v); } if (!e.getAttribute('style')) e.removeAttribute('style'); };
+    const there = async (i, r, look) => {
+      const d = read(), all = shapes(d), root = d.documentElement; all.forEach((e, j) => j !== i && !all[i].contains(e) && !e.contains(all[i]) && e.remove()); set(all[i], look);
+      for (const [a, v] of Object.entries({ viewBox: `${x - r} ${y - r} ${2 * r} ${2 * r}`, width: 9, height: 9 })) root.setAttribute(a, v);
+      const im = new Image(); im.src = svgData(new XMLSerializer().serializeToString(d)); try { await im.decode(); } catch { return false; }
+      g.clearRect(0, 0, 9, 9); g.drawImage(im, 0, 0, 9, 9); return g.getImageData(0, 0, 9, 9).data.some((v, j) => j % 4 === 3 && v > 20);
+    };
+    for (let i = Math.min(shapes(read()).length, 400) - 1; i >= 0; i--) {
+      const line = color && await there(i, .4 * k, { fill: 'none' }), hit = line || (color ? await there(i, .4 * k, { fill: '#000', 'fill-opacity': 1 }) : await there(i, 1.4 * k, {}));
+      if (!hit) continue;
+      const out = read(), e = shapes(out)[i]; if (color && e.localName === 'image') continue;
+      if (!color) e.remove(); else set(e, line ? { stroke: color } : { fill: color, 'fill-opacity': null });
+      return new XMLSerializer().serializeToString(out).replace(/\n\s*(?=\n)/g, '');
+    }
+    return '';
+  }
+  const pen = { tool: 'pen', color: '#FFFFFF', size: 4, filled: false, mirror: false, snap: false }; // stays as it was for the next icon
   function iconDialog(d0, x0, n) {
-    lookAt = 'map'; const uid = x0.uid, main = h('div'), now = () => { const x = P.parts.find(y => y.uid === uid); return [x.data, x]; };
+    lookAt = 'map'; const uid = x0.uid, main = h('div.iconpick'), now = () => { const x = P.parts.find(y => y.uid === uid); return [x.data, x]; }, first = undo[undo.length - 1]; let back = 0;
     const put = (v, o) => { edit(() => { const [d, x] = now(); dropPic(x, n); d.ownIcons = { ...d.ownIcons, [n]: { ...Parts.ownIcon(d, n), ...v } }; }, o); draw(); };
-    /* The same picture as code. Only code that works is kept, and the preview follows while you type. */
-    const live = h('div.codesee'), problem = h('p.codeerr', { id: 'iconerr', role: 'status' }), say = wrong => { problem.textContent = wrong ? wrong + ' Until this is fixed, your mod keeps the last version that worked.' : ''; code.setAttribute('aria-invalid', String(!!wrong)); live.classList.toggle('old', !!wrong); };
-    const code = h('textarea.mono', { 'data-k': 'icon.code', rows: 9, spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'SVG code', 'aria-describedby': 'iconerr', oninput: () => {
-      const { svg, wrong } = readSvg(code.value); say(wrong); 
-      if (svg) { edit(() => { const [, y] = now(); P.pics = { ...P.pics, [Parts.picKey(y, 'map-' + n)]: svgData(svg) }; }, { key: 'icon.code' + n }); draw(true); }
-    } });
-    const add = t => { const at = code.value.lastIndexOf('</svg>'); if (at < 0) return toast('The code needs </svg> at the end first.', true); code.setRangeText('  ' + t + '\n', at, at, 'select'); code.focus(); code.oninput(); };
-    const box = h('div.iconmake', null, main, h('details.more', { id: 'iconcode' }, h('summary', { 'data-k': 'icon.codeopen' }, 'Edit as SVG code'),
-      h('p.hint', { style: 'margin:0 0 8px' }, 'Your icon as text. Change it here, or paste an SVG from another program, and the picture follows while you type. Code that could be harmful is never used.'), h('div.codetwo', null, code, live), problem,
-      h('div.row', { role: 'group', 'aria-label': 'Add a shape' }, h('span.hint', { style: 'margin:0' }, 'Add:'), Object.entries(SVG_BITS).map(([k, t]) => h('button', { 'data-k': 'icon.add.' + k, onclick: () => add(t) }, k)))));
+    /* The same picture as code. Only code that works is kept, and the drawing follows while you type. */
+    const say = wrong => { problem.textContent = wrong ? wrong + ' Until this is fixed, your mod keeps the last version that worked.' : ''; code.setAttribute('aria-invalid', String(!!wrong)); stage.classList.toggle('old', !!wrong); };
+    const problem = h('p.codeerr', { id: 'iconerr', role: 'status' });
+    const use = key => { const { svg, wrong } = readSvg(code.value); say(wrong); if (svg) { edit(() => { const [, y] = now(); P.pics = { ...P.pics, [Parts.picKey(y, 'map-' + n)]: svgData(svg) }; }, { key }); draw(true); } };
+    const code = h('textarea.mono', { 'data-k': 'icon.code', rows: 9, spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'SVG code', 'aria-describedby': 'iconerr', oninput: () => use('icon.code' + n) });
+    const add = l => { const at = code.value.lastIndexOf('</svg>'); if (at < 0) return toast('The code needs </svg> at the end first.', true); code.setRangeText(l.map(t => '  ' + t + '\n').join(''), at, at, 'select'); use(null); code.scrollTop = code.scrollHeight; };
+    const whole = t => { code.value = t; use(null); };
+    /* ---- drawing ---- */
+    const view = () => { const v = (/viewBox\s*=\s*["']([^"']+)/.exec(code.value)?.[1] || '0 0 64 64').trim().split(/[\s,]+/).map(Number), m = Math.max(v[2], v[3]); return { w: v[2], h: v[3], m, x: v[0] + (v[2] - m) / 2, y: v[1] + (v[3] - m) / 2, k: m / 64 }; };
+    const img = h('img', { alt: 'Your icon' }), sketch = svgEl('svg', { 'aria-hidden': 'true' }), where = h('span'), tip = h('p.hint'), size = () => { const v = view(); where.textContent = `${v.w} wide, ${v.h} high`; };
+    let pts = null, busy = false;
+    const point = e => { const b = stage.getBoundingClientRect(), v = view(), to = q => pen.snap && !['pen', 'fill', 'erase'].includes(pen.tool) ? Math.round(q / (4 * v.k)) * 4 * v.k : q; return [to((e.clientX - b.x) / b.width * v.m) + v.x, to((e.clientY - b.y) / b.height * v.m) + v.y]; };
+    const shapes = () => { const v = view(), one = drawnShape(pen.tool, pts, pen, v.k), c = 2 * v.x + v.m; return one ? [one, ...(pen.mirror ? [drawnShape(pen.tool, pts.map(([x, y]) => [c - x, y]), pen, v.k)] : [])] : []; };
+    const stop = () => { pts = null; sketch.replaceChildren(); };
+    const stage = h('div.codegrid', { onpointerdown: async e => {
+      if (e.button || !e.isPrimary || busy) return; e.preventDefault();
+      if (readSvg(code.value).wrong) return toast('The code has a mistake in it. Fix it first, or press Undo.', true);
+      if (pen.tool === 'fill' || pen.tool === 'erase') { busy = true; try { const was = code.value, t = await changeAt(was, ...point(e), view().k, pen.tool === 'fill' && pen.color); if (t && code.value === was) whole(t); else if (!t && pen.tool === 'fill') toast('There is no shape here to fill. Click inside a shape or on a line.'); } finally { busy = false; } return; }
+      stage.setPointerCapture(e.pointerId); pts = [point(e)]; stage.onpointermove(e);
+    }, onpointermove: e => {
+      const q = point(e); where.textContent = `x ${Math.round(q[0])}, y ${Math.round(q[1])}`; if (!pts) return;
+      if (pen.tool === 'pen') pts.push(...(e.type === 'pointermove' && e.getCoalescedEvents?.().length ? e.getCoalescedEvents().map(point) : [q])); else pts = [pts[0], q];
+      const v = view(); sketch.setAttribute('viewBox', `${v.x} ${v.y} ${v.m} ${v.m}`);
+      sketch.replaceChildren(...shapes().map(t => { const [, tag, l] = /^<(\w+) (.*)\/>$/.exec(t); return svgEl(tag, Object.fromEntries([...l.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]))); }));
+    }, onpointerup: () => { if (!pts) return; const l = shapes(); stop(); if (l.length) add(l); }, onpointercancel: stop, onpointerleave: () => pts || size() }, img, sketch);
+    const step = (from, to, by) => { if (by > 0 ? undo[undo.length - 1] === first : !(back && redo.length)) return; back += by; travel(from(), to()); stop(); draw(); };
+    const undoB = h('button', { 'data-k': 'icon.undo', title: 'Undo (Ctrl+Z)', onclick: () => step(() => undo, () => redo, 1) }, 'Undo'), redoB = h('button', { 'data-k': 'icon.redo', title: 'Redo (Ctrl+Y)', onclick: () => step(() => redo, () => undo, -1) }, 'Redo');
+    const tools = h('div.pentools', { role: 'group', 'aria-label': 'Drawing tools' }, Object.entries(PEN_TOOLS).map(([k, [name]]) => h('button', { 'data-k': 'icon.tool.' + k, onclick: () => { pen.tool = k; hold(); } }, name)));
+    const hold = () => { for (const b of tools.children) b.setAttribute('aria-pressed', String(b.dataset.k === 'icon.tool.' + pen.tool)); tip.textContent = PEN_TOOLS[pen.tool][1]; stage.classList.toggle('erase', pen.tool === 'fill' || pen.tool === 'erase'); };
+    const tick = (k, name) => h('label.pentick', null, h('input', { type: 'checkbox', 'data-k': 'icon.pen.' + k, checked: pen[k], onchange: e => { pen[k] = e.target.checked; } }), name);
+    const thick = h('span', null, String(pen.size)), white = Parts.inGame(n, '#ffffff'), tint = svgEl('svg', { width: 0, height: 0, 'aria-hidden': 'true', style: 'position:absolute' }), filter = svgEl('filter', { id: 'icontint', 'color-interpolation-filters': 'sRGB' });
+    filter.append(svgEl('feColorMatrix', { values: [0, 1, 2].map(i => [0, 1, 2, 3, 4].map(j => i === j ? (parseInt(white.slice(1 + i * 2, 3 + i * 2), 16) / 255).toFixed(3) : 0).join(' ')).join(' ') + ' 0 0 0 1 0' })); tint.append(filter);
+    const small = [h('img', { alt: 'Your icon with the color ORION mixes in' }), h('img', { alt: '' })];
+    const box = h('div.iconmake', { onkeydown: e => { if (!(e.ctrlKey || e.metaKey) || e.target === code) return; const k = e.key.toLowerCase(); if (k === 'z' || k === 'y') { e.preventDefault(); e.stopPropagation(); (k === 'y' || e.shiftKey ? redoB : undoB).onclick(); } } },
+      h('div', null, h('div.drawing', null, h('div', null, stage, h('p.hint.where', null, where)),
+        h('div.pencase', null, h('div.lbl', null, 'Draw'), tools, tip,
+          h('div.two', null, lab('Color', h('input.swatch', { type: 'color', 'data-k': 'icon.pen.color', value: pen.color, oninput: e => { pen.color = e.target.value.toUpperCase(); } })), h('label.f', null, h('span', null, 'Thickness: ', thick), h('input', { type: 'range', min: 1, max: 14, 'data-k': 'icon.pen.size', value: pen.size, oninput: e => { pen.size = +e.target.value; thick.textContent = pen.size; } }))),
+          tick('filled', 'Filled'), tick('mirror', 'Mirror left and right'), tick('snap', 'Snap shapes to the grid'),
+          h('div.row', null, undoB, redoB, h('button', { 'data-k': 'icon.empty', onclick: () => whole(EMPTY_SVG) }, 'Start empty')),
+          h('div.lbl', null, 'On the map'), h('div.row.nw.onmap', null, tint, h('span.disc.small', null, small[0]), h('span.disc.tiny', null, small[1]), h('p.hint', null, 'ORION mixes in a color of its own, which is shown here.')))),
+        h('details.more', { id: 'iconcode', open: innerWidth > 800 ? '' : null }, h('summary', { 'data-k': 'icon.codeopen' }, 'SVG code'),
+          h('p.hint', { style: 'margin:0 0 8px' }, 'Your icon as text. Change it here, or paste an SVG from another program, and the drawing follows while you type. Code that could be harmful is never used.'), code, problem,
+          h('div.row', { role: 'group', 'aria-label': 'Add a shape' }, h('span.hint', { style: 'margin:0' }, 'Add:'), Object.entries(SVG_BITS).map(([k, t]) => h('button', { 'data-k': 'icon.add.' + k, onclick: () => { add([t]); code.focus(); } }, k))))), main);
     const draw = typed => {
-      const [d, x] = now(), url = P.pics?.[Parts.picKey(x, 'map-' + n)], plan = Parts.iconPlan(d, n), mine = Parts.ownIcon(d, n), pic = url || svgUrl(Parts.madeIcon({ ...plan, color: Parts.inGame(n, plan.color) }).replaceAll('#ffffff', Parts.inGame(n, '#ffffff'))), key = document.activeElement?.closest?.('.iconmake') && document.activeElement.dataset.k;
+      const [d, x] = now(), url = P.pics?.[Parts.picKey(x, 'map-' + n)], plan = Parts.iconPlan(d, n), mine = Parts.ownIcon(d, n), pic = url || svgUrl(Parts.madeIcon(plan)), key = document.activeElement?.closest?.('.iconmake') && document.activeElement.dataset.k;
       const top = box.querySelector('.symlist')?.scrollTop;
       if (!typed) { code.value = url ? svgText(url) : Parts.madeIcon(plan).replace(/></g, '>\n<').replace(/\n<(?!\/svg)/g, '\n  <'); say(''); }
-      const [vx, vy, vw, vh] = (/viewBox\s*=\s*["']([^"']+)/.exec(code.value)?.[1] || '0 0 64 64').trim().split(/[\s,]+/).map(Number), where = h('span', null, `${vw} wide, ${vh} high`);
-      live.replaceChildren(h('div.codegrid', { onpointermove: e => { const b = e.currentTarget.getBoundingClientRect(), k = Math.max(vw, vh) / b.width; where.textContent = `x ${Math.round(vx + vw / 2 + (e.clientX - b.x - b.width / 2) * k)}, y ${Math.round(vy + vh / 2 + (e.clientY - b.y - b.height / 2) * k)}`; }, onpointerleave: () => { where.textContent = `${vw} wide, ${vh} high`; } }, h('img', { src: pic, alt: 'Live preview' })), h('div.row.nw', null, h('span.disc.tiny', null, h('img', { src: pic, alt: '' })), h('p.hint', null, 'Point at the grid to see the numbers: ', where)));
-      main.replaceChildren(...[h('div.iconsee', null, h('span.disc', null, h('img', { src: pic, alt: 'Your icon, large' })), h('span.disc.small', null, h('img', { src: pic, alt: '' })), h('p.hint', null, url ? 'This is your own picture. Choose a frame, a symbol or a color to go back to a drawn icon. On the map ORION mixes in a color of its own, so white works best.' : mine ? 'Large, and about the size on the map. ORION mixes in a color of its own, which is shown here.' : 'This is where you start. Your mod uses the icon as soon as you change something here.')),
+      for (const i of [img, ...small]) i.src = pic; size(); undoB.disabled = undo[undo.length - 1] === first; redoB.disabled = !(back && redo.length);
+      main.replaceChildren(...[h('p.hint', { style: 'margin:0 0 12px' }, url ? 'This is your own drawing. Choosing a frame, a symbol or a color here replaces it.' : mine ? 'Choose a frame, a symbol and a color, or draw on top.' : 'This is where you start. Your mod uses the icon as soon as you change something here.'),
         h('div.two', null, lab('Frame', pick(plan.frame, Object.entries(Parts.FRAMES).map(([k, v]) => [k, v[0]]), v => put({ frame: v }), 'icon.frame')), lab('Color', h('input.swatch', { type: 'color', 'data-k': 'icon.color', value: plan.color, onchange: e => put({ color: e.target.value.toUpperCase() }) }))),
-        h('div.lbl', { id: 'iconsym' }, 'Symbol: ' + (url ? 'your own picture' : Parts.SYMBOLS[plan.symbol][0])), h('div.symlist', { role: 'group', 'aria-labelledby': 'iconsym', tabindex: 0 }, Object.entries(Parts.SYMBOL_GROUPS).map(([g, l], i) => h('div', { role: 'group', 'aria-labelledby': 'symgroup' + i }, h('div.symgroup', { id: 'symgroup' + i }, g), h('div.symbols', null, l.map(k => h('button', { 'data-k': 'icon.sym.' + k, title: Parts.SYMBOLS[k][0], 'aria-label': Parts.SYMBOLS[k][0], 'aria-pressed': String(!url && plan.symbol === k), onclick: () => put({ symbol: k }) }, k === 'empty' ? h('span', null, 'Nothing') : h('img', { src: svgUrl(Parts.madeIcon({ frame: 'none', symbol: k, color: '#e3ecf5' })), alt: '' }))))))),
+        h('div.lbl', { id: 'iconsym' }, 'Symbol: ' + (url ? 'your own drawing' : Parts.SYMBOLS[plan.symbol][0])), h('div.symlist', { role: 'group', 'aria-labelledby': 'iconsym', tabindex: 0 }, Object.entries(Parts.SYMBOL_GROUPS).map(([g, l], i) => h('div', { role: 'group', 'aria-labelledby': 'symgroup' + i }, h('div.symgroup', { id: 'symgroup' + i }, g), h('div.symbols', null, l.map(k => h('button', { 'data-k': 'icon.sym.' + k, title: Parts.SYMBOLS[k][0], 'aria-label': Parts.SYMBOLS[k][0], 'aria-pressed': String(!url && plan.symbol === k), onclick: () => put({ symbol: k }) }, k === 'empty' ? h('span', null, 'Nothing') : h('img', { src: svgUrl(Parts.madeIcon({ frame: 'none', symbol: k, color: '#e3ecf5' })), alt: '' }))))))),
         h('div.row', { style: 'margin-top:14px' }, h('button', { 'data-k': 'icon.file', onclick: () => pickSvg(v => { edit(() => { const [, y] = now(); P.pics = { ...P.pics, [Parts.picKey(y, 'map-' + n)]: v }; }); draw(); }) }, 'Use an SVG file…'), h('button', { 'data-k': 'icon.save', title: 'Puts this icon in your downloads', onclick: () => { download(n + '.svg', new Blob([url ? svgText(url) : Parts.madeIcon(plan)], { type: 'image/svg+xml' })); toast(`${n}.svg sent to your downloads`); } }, 'Save to computer'), url || mine ? h('button', { 'data-k': 'icon.reset', onclick: () => { const [e, y] = now(); clearIcon(e, y, n); draw(); } }, 'Remove my icon') : null),
+        url || mine ? h('label.f', { style: 'margin-top:12px' }, h('span', null, 'Also use this icon for'), h('select', { 'data-k': 'icon.copy', onchange: e => { const to = e.target.value; if (!to) return; edit(() => { const [d, y] = now(); dropPic(y, to); if (url) P.pics = { ...P.pics, [Parts.picKey(y, 'map-' + to)]: url }; else d.ownIcons = { ...d.ownIcons, [to]: { ...plan } }; }); draw(); toast(`${iconName(to)} has this icon now`); } }, h('option', { value: '' }, 'Choose a ship, station or planet…'), Object.entries(ICON_GROUPS).map(([g, l]) => h('optgroup', { label: g }, l.filter(m => m !== n).map(m => h('option', { value: m }, iconName(m))))))) : null,
         h('p.hint', { style: 'margin:8px 0 0' }, 'For a file: a square SVG on a transparent background. Simple shapes work best.')].filter(Boolean));
       const list = box.querySelector('.symlist'); if (top != null) list.scrollTop = top;
       if (key && !typed) box.querySelector(`[data-k="${key}"]`)?.focus({ preventScroll: true });
     };
-    draw(); const w = dialog(iconName(n), box, [h('button.primary', { onclick: () => w.close() }, 'Done')]);
+    hold(); draw(); const w = dialog('Icon editor: ' + iconName(n).toLowerCase(), box, [h('button.primary', { onclick: () => w.close() }, 'Done')]); w.classList.add('wide');
     // Start at the symbol that is in use.
     const list = box.querySelector('.symlist'), on = list.querySelector('[aria-pressed=true]'); if (on) list.scrollTop += on.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom + 12;
   }
@@ -530,7 +612,7 @@
           h('h2.sec', null, 'Order'), h('div.lbl', null, 'Buttons from top to bottom'), h('div.order', null, Parts.menuOrder(d).map((k, i, l) => { const off = (d.hide || []).includes(k), go = (to, s) => h('button.x', { 'data-k': `p.ord.${s}.${k}`, title: s === 'up' ? 'Move up' : 'Move down', 'aria-label': `Move ${Parts.MENU[k]} ${s}`, disabled: to < 0 || to >= l.length, onclick: () => moveItem(d, k, to) }, s === 'up' ? '↑' : '↓'); return h('div.line', { class: off ? 'off' : '', 'data-ord': k }, h('span.grow', null, Parts.MENU[k]), Parts.HIDEABLE.includes(k) ? h('label.row.nw', null, h('input', { type: 'checkbox', 'data-k': 'p.hide.' + k, 'aria-label': 'Hide ' + Parts.MENU[k], checked: off, onchange: e => edit(() => { d.hide = (d.hide || []).filter(v => v !== k); if (e.target.checked) d.hide.push(k); }) }), h('span', null, 'Hide')) : null, go(i - 1, 'up'), go(i + 1, 'down')); })), d.order || d.first ? h('button.link', { 'data-k': 'p.ord.reset', onclick: () => edit(() => { delete d.order; d.first = ''; }) }, 'Order as in the game') : null,
         h('h2.sec', null, 'Effects on the menu buttons'), h('p.hint', { style: 'margin:0 0 8px' }, 'The light and the glow work in ORION 0.3.2. They are not in the guide of the game, so an update can change them.'), fxForm(d),
         ), sec('map',
-        h('h2.sec', null, 'Icons on the galaxy map'), h('p.hint', { style: 'margin:0 0 4px' }, 'The small pictures the game puts on the map for ships, stations and planets. Click one below to make your own: choose a frame, a symbol and a color, use an SVG file, or write the SVG code yourself. The others stay as they are.'),
+        h('h2.sec', null, 'Icons on the galaxy map'), h('p.hint', { style: 'margin:0 0 4px' }, 'The small pictures the game puts on the map for ships, stations and planets. Click one below to make your own: choose a frame, a symbol and a color, draw your own, use an SVG file, or write the SVG code yourself. The others stay as they are.'),
         h('label.opt', { style: 'margin:0 0 10px' }, h('input', { type: 'checkbox', 'data-k': 'p.icons', 'aria-label': 'Clearer ship icons', checked: !!d.icons, onchange: e => { const yes = e.target.checked; lookAt = 'map'; edit(() => { if (yes) d.icons = {}; else delete d.icons; }); } }), h('span', null, 'Clearer ship icons', h('small', null, 'Filled icons for all nine ships, with a color and a shape for each kind. The icons you make yourself below still win.'))),
         d.icons ? [Object.entries(Parts.SHIP_ICONS).map(([k, [l, c]]) => h('div.two', null, lab(l, swatch(Parts.iconColor(d, k), 'Color of the icon: ' + l, 'p.icons.' + k, v => edit(() => { d.icons = { ...d.icons }; if (v) d.icons[k] = v.slice(0, 7); else delete d.icons[k]; }), c)), lab('Shape', pick(Parts.iconShape(d, k), Object.entries(Parts.ICON_SHAPES), v => edit(() => { d.icons = { ...d.icons, [k + 'Shape']: v }; }), 'p.icons.' + k + 'Shape', 'Shape of the icon: ' + l)))), h('p.hint', { style: 'margin:-4px 0 12px' }, 'ORION mixes in a color of its own, so the icons get darker and the science ship turns towards cyan. The preview and the pictures below show about what you get in the game. Light colors work best. Ships of other empires get the same icons, so check that you can still tell them apart.')] : null,
         Object.entries(ICON_GROUPS).map(([g, l]) => [h('div.lbl', null, g), h('div.icons', null, l.map(n => { const url = P.pics?.[Parts.picKey(x, 'map-' + n)], ready = Parts.shipIcons(d, true); return h('div.icon', null, h('button', { 'data-k': 'p.icon.' + n, 'aria-label': `${nice(n)}: ${url || Parts.ownIcon(d, n) ? 'change your icon' : 'make your own icon'}`, class: url || Parts.ownIcon(d, n) ? 'set' : '', onclick: () => iconDialog(d, x, n) }, url || ready[n] ? h('img.mapicon', { src: url || svgUrl(ready[n]), alt: '' }) : h('i', { 'aria-hidden': 'true' }, '+'), h('span', null, nice(n))), url || Parts.ownIcon(d, n) ? h('button.x', { title: 'Remove your icon', 'aria-label': `${nice(n)}: remove your icon`, onclick: () => clearIcon(d, x, n) }, '✕') : null); }))])
