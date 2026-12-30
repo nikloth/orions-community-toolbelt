@@ -248,6 +248,7 @@
     if (saveT) await autosave();
     if (stored) await adoptNewEvents(p).catch(() => {});
     for (const l of ['pics', 'iconLog']) if (p[l]) p[l] = Object.fromEntries(Object.entries(p[l]).filter(([k]) => Parts.list(p).some(x => k.startsWith(x.uid + ':')))); // pictures of deleted parts
+    if (p.iconLog) p.iconLog = Object.fromEntries(Object.entries(p.iconLog).filter(([k]) => { const [uid, n] = k.split(':'); return !Parts.looseIcon(n || '') || p.pics?.[uid + ':map-' + n] || Parts.list(p).some(x => x.uid === uid && x.data.ownIcons?.[n]); })); // and versions of icons that are gone
     const back = !!p.binned, onDisk = stored && db ? await tx('handles', 'readonly', o => o.get('file:' + p.id)).catch(() => null) : null; delete p.binned;
     if (toWrite.size) writeFolder();
     P = p; if (!stored) P.rev = 0;
