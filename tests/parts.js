@@ -339,6 +339,13 @@ const { C, Parts, Techs, Blueprints, Whole } = new Function(src('core.js') + src
       await k('look.move.button_quit').press('ArrowUp'); m = menu(await t.zip(), '_soft'); assert.doesNotMatch(m.button_quit.Add[0].ImagePath, /_end/); assert.match(m.button_about.Add[0].ImagePath, /_end/);
       await k('p.fx.over').selectOption(''); z = await t.zip(); assert.ok(!z.files.some(f => /soft|\.png$/.test(f.name))); assert.match(read(z, /style\.claystyle/), /Hover: "#[0-9A-Fa-f]{6}40"/); assert.equal(await t.red(), 0);
     }),
+    ok('the ship icons on the map can get colors, and your own pictures win', async (p, t) => {
+      await t.mod('Icons', 'interface'); await t.tab('map'); const k = q => p.locator(`[data-k="${q}"]`), icons = z => z.files.filter(f => /MapIcons/.test(f.name)).map(f => f.name.split('/').pop()).sort();
+      await k('p.icons').check(); assert.equal(await p.locator('#lookscreen .mapmark.col').count(), 9); let z = await t.zip(); assert.equal(icons(z).length, 9); assert.match(read(z, /constructor\.svg/), /fill="#FFC65E"/); await t.shot('ship-icons');
+      await k('p.icons.war').fill('#ff8800'); await p.keyboard.press('Tab'); z = await t.zip(); for (const n of ['corvette', 'destroyer', 'battleship', 'mothership', 'fleet']) assert.match(read(z, new RegExp(n + '\\.svg')), /fill="#ff8800"/i); assert.match(read(z, /freighter\.svg/), /#C0A2FF/); assert.match(read(z, /science-ship\.svg/), /points="32,8 56,32/);
+      const [c] = await Promise.all([p.waitForEvent('filechooser'), k('p.icon.corvette').click()]); await c.setFiles({ name: 'c.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#fff" d="M0 0h8v8z"/></svg>') }); await p.locator('#lookscreen .mapmark:not(.col)').waitFor(); z = await t.zip(); assert.equal(icons(z).length, 9, 'each icon once'); assert.match(read(z, /corvette\.svg/), /M0 0h8v8z/);
+      await k('p.icons').uncheck(); assert.deepEqual(icons(await t.zip()), ['corvette.svg']); assert.equal(await t.red(), 0);
+    }),
     ok('things in the preview can be selected, deleted and duplicated', async (p, t) => {
       await p.setViewportSize({ width: 1900, height: 900 }); await t.mod('Pick', 'interface'); const st = p.locator('#lookscreen'), bar = p.locator('#lookpick'), own = st.locator('.ce.own'); await t.btn('+ Panel').click(); await own.waitFor();
       await st.locator('[data-mi=button_multiplayer]').click(); assert.match(await bar.innerText(), /Selected: Multiplayer/); await p.keyboard.press('Delete'); await st.locator('[data-mi=button_multiplayer]').waitFor({ state: 'detached' });
