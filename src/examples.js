@@ -262,8 +262,8 @@ const Examples = (() => {
     },
     {
       key: 'calm', kind: 'Interface', name: 'Every window in one calm style', about: 'Violet on night blue. The sections of a window become cards, and the main menu is only text with a light around Continue.',
-      shows: 'Restyling every window from a few choices, alerts beside the ship panel, and hiding a part the game shows twice.', events: [],
-      build: p => { const x = Parts.make(p, 'interface', 'Interface'), d = x.data; Object.assign(d, { accent: '#B9A5FF', round: 16 }); Whole.set(d, { back: '#0D0B18' }); d.fx = { trace: 'one', lap: 3 }; d.alerts = { at: 'panel', w: 480 }; d.win.SpeedControls = { ...d.win.SpeedControls, hud_system_banner: { Remove: true } }; p.parts = [x]; },
+      shows: 'Restyling every window from a few choices, messages beside the ship panel, and hiding a part the game shows twice.', events: [],
+      build: p => { const x = Parts.make(p, 'interface', 'Interface'), d = x.data; Object.assign(d, { accent: '#B9A5FF', round: 16 }); Whole.set(d, { back: '#0D0B18' }); d.fx = { trace: 'one', lap: 3 }; d.messages = { at: 'panel' }; d.win.SpeedControls = { ...d.win.SpeedControls, hud_system_banner: { Remove: true } }; p.parts = [x]; },
     },
     {
       key: 'bars', kind: 'Interface', name: 'The menu on the right', about: 'Deep blue glass, with the menu on the right, your lists on the left, and the time at the top under the resources.',

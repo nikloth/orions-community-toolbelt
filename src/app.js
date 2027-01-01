@@ -251,6 +251,7 @@
     if (p.iconLog) p.iconLog = Object.fromEntries(Object.entries(p.iconLog).filter(([k]) => { const [uid, n] = k.split(':'); return !Parts.looseIcon(n || '') || p.pics?.[uid + ':map-' + n] || Parts.list(p).some(x => x.uid === uid && x.data.ownIcons?.[n]); })); // and versions of icons that are gone
     const back = !!p.binned, onDisk = stored && db ? await tx('handles', 'readonly', o => o.get('file:' + p.id)).catch(() => null) : null; delete p.binned;
     if (toWrite.size) writeFolder();
+    for (const x of p.parts || []) if (x.kind === 'interface' && isObj(x.data)) Whole.renew(x.data);
     P = p; if (!stored) P.rev = 0;
     undo = []; redo = []; lastKey = null; play = lit = null; dropMany(); picking = false; $('#find').value = ''; fileAt = onDisk?.at || 0; fileDirty = !onDisk || onDisk.stamp !== P.updated; riskFrom = !fileDirty || !stored ? 0 : P.events.length + Parts.list(P).length > 2 ? 1 : Date.now(); tab = 'edit'; zoom = 1; blocked = false;
     const f = P.events[0], x0 = Parts.list(P)[0]; sel = !f && x0 ? { view: 'part', part: x0.uid, uid: null, node: null, choice: null } : f ? { view: 'event', uid: f.uid, node: 'entry', choice: null } : { view: 'mod', uid: null, node: null, choice: null };
@@ -324,7 +325,7 @@
       h('table.tbl', null, list.map((s, i) => h('tr', null,
         h('td', null, h('b', null, s.label), h('div.hint', null, `${when(s.time)} · ${contents(s.data)}`), h('div.hint', null, list[i + 1] ? (changesFrom(list[i + 1].data, s.data) || 'Nothing new') + ' since the one before' : 'The oldest one')),
         h('td.acts', null,
-          h('button', { onclick: async () => { d.close(); await snapshot('Before restore', false); edit(() => { const rev = P.rev; P = { ...clone(s.data), rev, sent: P.sent, seen: P.seen, ...(P.iconLog ? { iconLog: P.iconLog } : {}) }; keepSentIds(); if (!curEv()) selectFirst(); }); toast('Backup restored.', false, true); } }, 'Restore'), ' ',
+          h('button', { onclick: async () => { d.close(); await snapshot('Before restore', false); edit(() => { const rev = P.rev; P = { ...clone(s.data), rev, sent: P.sent, seen: P.seen, ...(P.iconLog ? { iconLog: P.iconLog } : {}) }; for (const x of Parts.list(P)) if (x.kind === 'interface') Whole.renew(x.data); keepSentIds(); if (!curEv()) selectFirst(); }); toast('Backup restored.', false, true); } }, 'Restore'), ' ',
           h('button', { onclick: () => { d.close(); insideDialog(s); } }, 'Look inside'), ' ',
           h('button', { onclick: () => download(`${safeName(P.folder)}-${new Date(s.time).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.orion-project.json`, new Blob([projectText(s.data)])) }, 'Download'), ' ',
           h('button.x', { title: 'Delete backup', 'aria-label': 'Delete backup', onclick: async () => { await tx('snaps', 'readwrite', o => o.delete(s.id)); d.close(); backupsDialog(); } }, '✕')))))),
@@ -1485,7 +1486,7 @@
     'Design a button': 'Press a kind of button. Players look for the main button first, so make it the clearest one.',
     'Look at the galaxy and a system': 'Galaxy map and System map show what players see most. Go back to them after each change.',
     'Decide where the bars are': 'The menu, the resources and the time can go to another side. Drag them in the picture, or choose here.',
-    'Choose where the alerts show up': 'Pick a place, or drag the box in the picture. The one next to the ship panel is never covered by it.',
+    'Choose where the messages are': 'Pick a place, or drag the list in the picture. The one next to the ship panel is never covered by it.',
     'Change something in a window': 'Find a window, then click a part of it in the picture. Your changes there count only for that window.',
     'Add a text or a panel of your own': 'A small window with your own texts, buttons or pictures. Drag it to its place.',
     'Leave nothing red': 'Red means that the game would refuse it. Press a problem to go to the place where it is.',
