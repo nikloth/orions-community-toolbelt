@@ -453,6 +453,16 @@ const { C, Parts, Techs, Blueprints, Whole } = new Function(src('core.js') + src
       const names = {}; for (const [f, o] of Object.entries(all)) { names[f] = new Set(); Parts.eachEl(o, e => names[f].add(e.n)); } const now = Whole.make({ ...Whole.START, accent: '#99C1F1' }).win, gone = []; for (const l of [now, Whole.places({ bars: { side: 'right', res: 'bottom', time: 'top' } })]) for (const [f, e] of Object.entries(l)) for (const n of Object.keys(e)) if (!names[f]?.has(n)) gone.push(f + ' ' + n); assert.deepEqual(gone, []);
       assert.equal(await t.red(), 0);
     }),
+    ok('the ships on the map get other colors without drawing, and icons of your own keep theirs', async (p, t) => {
+      await t.mod('Tints', 'interface'); await t.tab('map'); const k = q => p.locator(`[data-k="${q}"]`), style = async () => { const f = (await t.zip()).files.find(f => /_style\.claystyle$/.test(f.name)); return f ? new TextDecoder().decode(f.data) : ''; }, role = (s, n) => new RegExp(`  ${n}:\\n    Background: "(#\\w+)"`).exec(s)?.[1];
+      assert.equal(await style(), ''); await k('p.tint.constructor').fill('#84bb45'); await k('p.tint.troops').fill('#112233'); let s = await style(); assert.equal(role(s, 'MapGlyphConstructor'), '#84BB45'); assert.equal(role(s, 'MapGlyphTroops'), '#112233'); assert.ok(!/MapGlyphColony|MapGlyphCombat/.test(s));
+      assert.equal(await p.locator('#lookscreen .mapmark').count(), 2); assert.ok(!(await t.zip()).files.some(f => /MapIcons/.test(f.name)), 'the icons stay those of ORION'); assert.equal(await p.evaluate(() => Parts.inGame('constructor', '#FFFFFF', { tints: { constructor: '#84BB45' } })), '#77a83e', 'as seen in the game'); await t.shot('tints');
+      await t.saved(); await p.reload(); await p.locator('.looktabs').waitFor(); await t.tab('map'); assert.equal((await k('p.tint.constructor').inputValue()).toUpperCase(), '#84BB45');
+      await p.getByLabel('Color on the map: Constructor, as in the game').click(); await p.getByLabel('Color on the map: Troop ship, as in the game').click(); assert.equal(await style(), '');
+      await k('p.icons').check(); s = await style(); assert.deepEqual(['Constructor', 'Colony', 'Freight', 'Combat', 'Science'].map(n => role(s, 'MapGlyph' + n)), ['#ABC7E3', '#D1E3F7', '#D1E3F7', undefined, undefined], 'not gold, green and brown');
+      await k('p.tint.freighter').fill('#ffffff'); assert.equal(role(await style(), 'MapGlyphFreight'), '#FFFFFF', 'your choice wins');
+      const d = { tints: { war: 'url(x)', nope: '#112233', colony: '#aabbccdd' } }; assert.deepEqual(await p.evaluate(d => { Parts.cleanLook(d); return d.tints; }, d), { colony: '#aabbccdd' }); assert.equal(await t.red(), 0);
+    }),
     ok('things in the preview can be selected, deleted and duplicated', async (p, t) => {
       await p.setViewportSize({ width: 1900, height: 900 }); await t.mod('Pick', 'interface'); const st = p.locator('#lookscreen'), bar = p.locator('#lookpick'), own = st.locator('.ce.own'); await t.btn('+ Panel').click(); await own.waitFor();
       await st.locator('[data-mi=button_multiplayer]').click(); assert.match(await bar.innerText(), /Selected: Multiplayer/); await p.keyboard.press('Delete'); await st.locator('[data-mi=button_multiplayer]').waitFor({ state: 'detached' });
